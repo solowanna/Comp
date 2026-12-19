@@ -134,7 +134,8 @@ def captains_embed(state: DraftState) -> discord.Embed:
         "-# The draft has started, so captains can't be changed. Reset the draft to do that."
         if state.started
         else "-# Choose who will be captain. A captain's partner is automatically captain too. "
-        "They get their team when the draft starts. To type a name: `/captain`."
+        "They get their team when the draft starts. The menu shows who said yes or maybe; for "
+        "anyone else, type their name with `/captain`."
     )
     active = [*state.available, *(p for t in state.teams for p in t.players)]
     captains = {s.id for group in state.captains for s in group}
@@ -338,6 +339,8 @@ def _captains_toggle(state: DraftState, row: int) -> ui.Button:
 
 
 class CaptainsView(_PlayerSelectView):
+    """The menu lists the captains and who said yes or maybe; /captain finds everyone."""
+
     def __init__(self, state: DraftState) -> None:
         self.competition_id = state.competition.id
         options = []
@@ -351,7 +354,6 @@ class CaptainsView(_PlayerSelectView):
         for preference, wish in (
             (CaptainPreference.YES, "wants to be captain"),
             (CaptainPreference.MAYBE, "maybe captain"),
-            (CaptainPreference.NO, ""),
         ):
             options += [
                 player_option(s, state.partners.get(s.id), wish, stats=False)
