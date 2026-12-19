@@ -23,6 +23,8 @@ docker compose run --rm bot alembic revision --autogenerate -m "describe change"
 
 The `test` service bind-mounts the repo, so code edits are picked up without rebuilding (rebuild only when requirements change). Migrations run automatically on bot start (`alembic upgrade head` in the prod image CMD).
 
+**Pull requests:** every change goes to `main` through a PR. GitHub Actions (`.github/workflows/checks.yml`) runs formatting, lint, tests, all migrations on an empty PostgreSQL, `alembic check` and both Docker builds; `main` requires both jobs (by job name: update the branch protection when renaming one).
+
 ## Architecture
 
 - **Two kinds of config:**
