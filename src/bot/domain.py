@@ -61,6 +61,10 @@ class InvalidInputError(ValueError):
     """User-supplied input failed validation; message is safe to show to the user."""
 
 
+class PartnerTakenError(InvalidInputError):
+    """The chosen partner already has another partner."""
+
+
 def normalize_osrs_username(raw: str) -> str:
     name = " ".join(raw.split())
     if not _OSRS_NAME_RE.fullmatch(name):
