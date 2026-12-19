@@ -66,3 +66,5 @@ See [docs/DEPLOY.md](docs/DEPLOY.md) for putting it all on a server, step by ste
 docker compose run --rm --build test        # tests
 docker compose run --rm test ruff check .   # lint
 ```
+
+GitHub runs these on every pull request too, together with the database migrations and the Docker builds. A pull request can only be merged when they pass.
