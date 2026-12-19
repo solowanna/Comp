@@ -1,5 +1,6 @@
-"""The draft in Discord: Manage → Teams & draft (choose captains, start, reset) and the draft
-board, one message in the private draft channel that's updated after every pick.
+"""Captains and the draft in Discord: Manage → Captains (any time before the draft), Manage →
+Teams & draft (start, reset) and the draft board, one message in the private draft
+channel that's updated after every pick.
 
 The rules and data are in draft_rules.py and services/draft.py. Players are shown by OSRS
 username everywhere. Nothing is public until a Host announces the teams.
@@ -21,7 +22,7 @@ from bot.announcements import delete_messages, post_announcement, record_message
 from bot.checks import NOT_CONFIGURED_MESSAGE, host_denial
 from bot.domain import CaptainPreference, InvalidInputError
 from bot.draft_rules import describe_sizes
-from bot.host_panel import DraftButton, ManageButton, back_button, back_view
+from bot.host_panel import CaptainsButton, DraftButton, ManageButton, back_button, back_view
 from bot.replies import REPLY_TTL, defer_reply, reply
 from bot.services import competitions as svc
 from bot.services import draft as draft_svc
@@ -119,21 +120,49 @@ def teams_embed(state: DraftState) -> discord.Embed:
     )
 
 
+def _captain_lines(state: DraftState) -> list[str]:
+    lines = [f"👑 {rsn_names(group)}" for group in state.captains]
+    lines += [f"⚠️ {_rsn(s)} was captain, but dropped out" for s in state.dropped_captains]
+    return lines
+
+
+def captains_embed(state: DraftState) -> discord.Embed:
+    explanation = (
+        "-# The draft has started, so captains can't be changed. Reset the draft to do that."
+        if state.started
+        else "-# Choose who will be captain. A captain's partner is automatically captain too. "
+        "They get their team when the draft starts. To type a name: `/captain`."
+    )
+    active = [*state.available, *(p for t in state.teams for p in t.players)]
+    captains = {s.id for group in state.captains for s in group}
+    wishes = [s.captain for s in active if s.id not in captains]
+    lines = [explanation, "", *(_captain_lines(state) or ["No captains yet."]), ""]
+    lines.append(
+        f"**Others:** {wishes.count(CaptainPreference.YES)} want to be captain, "
+        f"{wishes.count(CaptainPreference.MAYBE)} maybe"
+    )
+    return discord.Embed(
+        title=f"👑 Captains ({len(state.captains)})",
+        description="\n".join(lines)[:4096],
+        colour=discord.Colour.gold(),
+    )
+
+
 def setup_embed(state: DraftState) -> discord.Embed:
     lines = [
-        "-# Choose a captain for each team; their partner is automatically captain too. Starting "
-        "shuffles the pick order. Every turn is 2 picks; a captain without a partner gets 3 in "
-        "their first turn. To type names instead of using the menu: `/captain`.",
+        "-# Starting the draft makes a team for each captain, in random order. Every turn is 2 "
+        "picks; a captain without a partner gets 3 in their first turn.",
         "",
         f"**Players:** {state.players}",
     ]
-    if len(state.teams) >= 2:
-        lines.append(f"**Teams:** {describe_sizes(state.players, len(state.teams))}")
-    captains = [
-        rsn_names(t.captains) if t.captains else f"{_rsn(t.chosen)} (dropped out)"
-        for t in state.teams
-    ]
-    lines.append(f"**👑 Captains ({len(captains)} teams):** {', '.join(captains) or 'none yet'}")
+    if len(state.captains) >= 2:
+        lines.append(f"**Teams:** {describe_sizes(state.players, len(state.captains))}")
+    else:
+        lines.append("**Teams:** choose at least 2 captains first")
+    captains = ", ".join(rsn_names(group) for group in state.captains)
+    lines.append(f"**👑 Captains ({len(state.captains)}):** {captains or 'none yet'}")
+    if state.dropped_captains:
+        lines.append(f"**⚠️ Captains who dropped out:** {rsn_names(state.dropped_captains)}")
 
     pairs, seen = [], set()
     by_id = {s.id: s for s in state.available}
@@ -251,11 +280,26 @@ async def show_draft(
     )
 
 
+async def show_captains(
+    interaction: discord.Interaction, competition_id: int, notice: str | None = None
+) -> None:
+    """Who's captain, with a menu to change it. Caller checks the Host role."""
+    bot: CompBot = interaction.client  # type: ignore[assignment]
+    try:
+        state = await _load(bot, competition_id)
+    except InvalidInputError as exc:
+        await reply(interaction, str(exc))
+        return
+    view = back_view(ManageButton, competition_id) if state.started else CaptainsView(state)
+    await reply(interaction, notice, embed=captains_embed(state), view=view, ttl=DRAFT_TTL)
+
+
 async def _change(
     interaction: discord.Interaction,
     competition_id: int,
-    action: Callable[..., Awaitable[None]],
+    action: Callable[..., Awaitable[object]],
     *args,
+    show: Callable[..., Awaitable[None]] = show_draft,
 ) -> None:
     """Do something Hosts-only to the draft, then show the updated screen."""
     if message := await host_denial(interaction):
@@ -269,7 +313,7 @@ async def _change(
             await session.commit()
     except InvalidInputError as exc:
         notice = f"⚠️ {exc}"
-    await show_draft(interaction, competition_id, notice)
+    await show(interaction, competition_id, notice)
 
 
 def _captains_toggle(state: DraftState, row: int) -> ui.Button:
@@ -290,19 +334,17 @@ def _captains_toggle(state: DraftState, row: int) -> ui.Button:
     return button
 
 
-class SetupView(_PlayerSelectView):
+class CaptainsView(_PlayerSelectView):
     def __init__(self, state: DraftState) -> None:
         self.competition_id = state.competition.id
         options = []
-        captains = set()
-        for team in state.teams:
-            for captain in team.captains or [team.chosen]:
-                captains.add(captain.id)
-                option = player_option(
-                    captain, state.partners.get(captain.id), "captain, choose to remove"
-                )
-                option.emoji = "👑"  # type: ignore[assignment]
-                options.append(option)
+        captains = {s.id for group in state.captains for s in group}
+        for captain in [*(s for g in state.captains for s in g), *state.dropped_captains]:
+            option = player_option(
+                captain, state.partners.get(captain.id), "captain, choose to remove"
+            )
+            option.emoji = "👑"  # type: ignore[assignment]
+            options.append(option)
         for preference, wish in (
             (CaptainPreference.YES, "wants to be captain"),
             (CaptainPreference.MAYBE, "maybe captain"),
@@ -313,8 +355,26 @@ class SetupView(_PlayerSelectView):
                 for s in state.available
                 if s.captain is preference and s.id not in captains
             ]
-        super().__init__(options, self._toggle_captain, placeholder="Add or remove a captain…")
+        super().__init__(options, self._toggle, placeholder="Add or remove a captain…")
+        back = back_button(ManageButton, self.competition_id)
+        back.row = 2
+        self.add_item(back)
 
+    async def _toggle(self, interaction: discord.Interaction, ids: list[int]) -> None:
+        await _change(
+            interaction,
+            self.competition_id,
+            draft_svc.toggle_captain,
+            ids[0],
+            datetime.now(UTC),
+            show=show_captains,
+        )
+
+
+class SetupView(ui.View):
+    def __init__(self, state: DraftState) -> None:
+        super().__init__(timeout=DRAFT_TTL)
+        self.competition_id = state.competition.id
         if state.one_sided:
             self.link: ui.Select = ui.Select(
                 placeholder="Make them partners anyway…",
@@ -324,25 +384,25 @@ class SetupView(_PlayerSelectView):
                     )
                     for a, b in state.one_sided[:_PER_PAGE]
                 ],
-                row=2,
+                row=0,
             )
             self.link.callback = self._link  # type: ignore[method-assign]
             self.add_item(self.link)
-        self.start.disabled = len(state.teams) < 2
-        self.add_item(_captains_toggle(state, row=3))
+        self.start.disabled = len(state.captains) < 2
+        captains = CaptainsButton(self.competition_id)
+        captains.row = 1
+        self.add_item(captains)
+        self.add_item(_captains_toggle(state, row=1))
         back = back_button(ManageButton, self.competition_id)
-        back.row = 3
+        back.row = 2
         self.add_item(back)
-
-    async def _toggle_captain(self, interaction: discord.Interaction, ids: list[int]) -> None:
-        await _change(interaction, self.competition_id, draft_svc.toggle_captain, ids[0])
 
     async def _link(self, interaction: discord.Interaction) -> None:
         await _change(
             interaction, self.competition_id, draft_svc.link_partners, int(self.link.values[0])
         )
 
-    @ui.button(label="Start draft", style=discord.ButtonStyle.primary, emoji="🎲", row=3)
+    @ui.button(label="Start draft", style=discord.ButtonStyle.primary, emoji="🎲", row=1)
     async def start(self, interaction: discord.Interaction, _: ui.Button) -> None:
         if message := await host_denial(interaction):
             await reply(interaction, message)
@@ -396,8 +456,8 @@ class _RunningView(ui.View):
             return
         await reply(
             interaction,
-            "⚠️ **Reset the draft?**\nAll picks and the draft board are removed. The captains stay "
-            "chosen, and starting again makes a new random order.",
+            "⚠️ **Reset the draft?**\nThe teams, all picks and the draft board are removed. The "
+            "captains stay chosen, and starting again makes a new random order.",
             view=_ConfirmResetView(self.competition_id),
         )
 

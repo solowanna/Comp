@@ -49,7 +49,7 @@ def test_signup_line_shows_what_hosts_need():
         _signup(1, osrs_username="Iron_Man", captain=CaptainPreference.YES, ca_tier=None), {}
     )
     assert line == (
-        rf"**Iron\_Man** <@{BIG_ID + 1}> · EHB 10+ · 👑 captain"
+        rf"**Iron\_Man** <@{BIG_ID + 1}> · EHB 10+ · wants to be captain"
         f" · ⚠️ with <@{BIG_ID}> (not signed up)"
     )
     plain = _signup(2, captain=CaptainPreference.NO, partner_discord_user_id=None)

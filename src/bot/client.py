@@ -63,6 +63,7 @@ class CompBot(commands.Bot):
         )
         from bot.draft_panel import AnnounceTeamsButton, PickButton, UndoPickButton
         from bot.host_panel import (
+            CaptainsButton,
             DeleteCompetitionButton,
             DonationsButton,
             DraftButton,
@@ -90,6 +91,7 @@ class CompBot(commands.Bot):
             SetDraftButton,
             PendingBuyInsButton,
             DonationsButton,
+            CaptainsButton,
             DraftButton,
             PickButton,
             UndoPickButton,
