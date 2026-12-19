@@ -15,6 +15,22 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Public website (read-only). Open http://localhost:8000 (WEBSITE_PORT changes the host port).
+  website:
+    build:
+      context: .
+      target: website
+    env_file: .env.${APP_ENV:-dev}
+    environment:
+      DISCORD_TOKEN: ""  # The website never needs it.
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # Only reachable from this machine; put an HTTPS reverse proxy in front to publish it.
+      - "127.0.0.1:${WEBSITE_PORT:-8000}:8000"
+    restart: unless-stopped
+
   db:
     image: postgres:18-alpine
     env_file: .env.${APP_ENV:-dev}

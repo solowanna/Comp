@@ -231,11 +231,29 @@ async def _remember(
         await session.commit()
 
 
-def admin_card_view(signup: Signup) -> ui.View:
-    """The buttons for a signup's admin card (also on a Host's /signup-status card)."""
+def admin_card_view(signup: Signup, *, back: bool = False) -> ui.View:
+    """The buttons for a signup's admin card (also on a Host's /signup-status card).
+
+    back: add a Back button to the Manage menu's player picker."""
     if signup.dropped_out_at is not None:
-        return admin_dropped_out_view(signup.id)
-    return admin_signup_view(signup)
+        view = admin_dropped_out_view(signup.id)
+    else:
+        view = admin_signup_view(signup)
+    if back:
+        from bot.host_panel import PlayerSignupButton, back_button
+
+        view.add_item(back_button(PlayerSignupButton, signup.competition_id))
+    return view
+
+
+def _card_has_back(message: discord.Message | None) -> bool:
+    """Whether a signup card was opened from the Manage menu (so it keeps its Back button
+    when it's updated)."""
+    return message is not None and any(
+        re.fullmatch(r"comp:\d+:player", getattr(button, "custom_id", None) or "")
+        for row in message.components
+        for button in getattr(row, "children", ())
+    )
 
 
 async def _refresh_status_card(interaction: discord.Interaction, signup: Signup) -> None:
@@ -249,15 +267,25 @@ async def _refresh_status_card(interaction: discord.Interaction, signup: Signup)
     extras = await load_extras(interaction.client, signup)  # type: ignore[arg-type]
     with contextlib.suppress(discord.HTTPException):  # Dismissed or expired: skip.
         await interaction.followup.edit_message(
-            message.id, embed=admin_signup_embed(signup, extras), view=admin_card_view(signup)
+            message.id,
+            embed=admin_signup_embed(signup, extras),
+            view=admin_card_view(signup, back=_card_has_back(message)),
         )
 
 
 async def reply_signup_card(
-    interaction: discord.Interaction, competition_id: int, player: discord.abc.User
+    interaction: discord.Interaction,
+    competition_id: int,
+    player: discord.abc.User,
+    *,
+    back: bool = False,
 ) -> None:
     """Privately show a Host a player's signup card with the Host buttons (buy-in, edit,
-    drop out). Caller checks the Host role."""
+    drop out). Caller checks the Host role.
+
+    back: opened from the Manage menu's player picker, so add a Back button to it."""
+    from bot.host_panel import PlayerSignupButton, back_view  # host_panel imports this module.
+
     bot: CompBot = interaction.client  # type: ignore[assignment]
     async with bot.session() as session:
         signup = await svc.get_signup(
@@ -267,13 +295,14 @@ async def reply_signup_card(
         await reply(
             interaction,
             f"{player.mention} hasn't signed up for this competition.",
+            view=back_view(PlayerSignupButton, competition_id) if back else discord.utils.MISSING,
             allowed_mentions=discord.AllowedMentions.none(),
         )
         return
     await reply(
         interaction,
         embed=admin_signup_embed(signup, await load_extras(bot, signup)),
-        view=admin_card_view(signup),
+        view=admin_card_view(signup, back=back),
         allowed_mentions=discord.AllowedMentions.none(),
     )
 
@@ -284,7 +313,7 @@ async def publish_signup(bot: CompBot, competition: Competition, signup: Signup)
     - Public signup channel: one message while they're signed up; deleted when they drop
       out (and posted again if they sign up again).
     - No message in the competition admin channel: Hosts see the card privately
-      (/signup-status or the host panel's Manage → Player signup); an old one is deleted.
+      (/signup-status or the host panel's Manage → Player signups); an old one is deleted.
 
     The message id is stored on the signup, so the message is edited in place.
     """
@@ -479,6 +508,7 @@ class SignupModal(ui.Modal):
         *,
         user_id: int,
         as_host: bool = False,
+        back: bool = False,
         draft: SignupDraft | None = None,
         errors: dict[str, str] | None = None,
     ) -> None:
@@ -494,6 +524,7 @@ class SignupModal(ui.Modal):
         self.existing = existing
         self.user_id = user_id
         self.as_host = as_host
+        self.back = back  # The Host's card has a Back button: keep it on the updated card.
         self.draft: SignupDraft | None = None  # Set on submit.
 
         values = draft or (SignupDraft.from_signup(existing) if existing else SignupDraft())
@@ -628,9 +659,12 @@ class SignupModal(ui.Modal):
 
         if self.as_host:
             log.info("Signup %s edited by Host %s", signup.id, interaction.user)
+            # The updated card takes the place of the one (or the "Try again") they clicked.
             await reply(
                 interaction,
-                f"Updated <@{self.user_id}>'s signup.",
+                "✅ Signup updated",
+                embed=admin_signup_embed(signup, await load_extras(self.bot, signup)),
+                view=admin_card_view(signup, back=self.back),
                 allowed_mentions=discord.AllowedMentions.none(),
             )
         else:
@@ -642,8 +676,6 @@ class SignupModal(ui.Modal):
             )
             await reply(interaction, embed=embed)
         await publish_signup(self.bot, competition, signup)
-        if self.as_host:
-            await _refresh_status_card(interaction, signup)
 
     async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
         log.exception("Signup modal failed", exc_info=error)
@@ -676,6 +708,7 @@ class _RetrySignupView(ui.View):
                 old.existing,
                 user_id=old.user_id,
                 as_host=old.as_host,
+                back=old.back,
                 draft=draft,
                 errors=self.errors,
             )
@@ -900,7 +933,14 @@ class EditSignupButton(ui.DynamicItem[ui.Button], template=r"signup-edit:(?P<id>
         competition, signup = loaded
         bot: CompBot = interaction.client  # type: ignore[assignment]
         await interaction.response.send_modal(
-            SignupModal(bot, competition, signup, user_id=signup.discord_user_id, as_host=True)
+            SignupModal(
+                bot,
+                competition,
+                signup,
+                user_id=signup.discord_user_id,
+                as_host=True,
+                back=_card_has_back(interaction.message),
+            )
         )
 
 

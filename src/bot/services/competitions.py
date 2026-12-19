@@ -14,6 +14,7 @@ from bot.domain import (
     EhbRange,
     InvalidInputError,
     compute_signups_close,
+    normalize_competition_name,
     validate_period,
 )
 from bot.services.donations import DonationTotals, check_buy_in_donation, donation_totals
@@ -46,12 +47,14 @@ async def create_competition(
     session: AsyncSession,
     *,
     guild_id: int,
+    name: str,
     starts_at: datetime,
     ends_at: datetime,
     created_by_id: int,
     now: datetime,
     buy_in_gp: int = DEFAULT_BUY_IN_GP,
 ) -> Competition:
+    name = normalize_competition_name(name)
     validate_period(starts_at=starts_at, ends_at=ends_at)
     if starts_at <= now:
         raise InvalidInputError("The start date is already in the past.")
@@ -68,6 +71,7 @@ async def create_competition(
 
     competition = Competition(
         guild_id=guild_id,
+        name=name,
         starts_at=starts_at,
         ends_at=ends_at,
         buy_in_gp=buy_in_gp,
@@ -99,14 +103,46 @@ async def get_competition(session: AsyncSession, competition_id: int) -> Competi
     return await session.get(Competition, competition_id)
 
 
+async def get_competition_by_key(
+    session: AsyncSession, *, guild_id: int, public_key: str
+) -> Competition | None:
+    return await session.scalar(
+        select(Competition).where(
+            Competition.guild_id == guild_id, Competition.public_key == public_key
+        )
+    )
+
+
+async def list_competitions(session: AsyncSession, *, guild_id: int) -> list[Competition]:
+    """All of the guild's competitions, newest first."""
+    rows = await session.scalars(
+        select(Competition)
+        .where(Competition.guild_id == guild_id)
+        .order_by(Competition.starts_at.desc())
+    )
+    return list(rows.all())
+
+
+async def active_signups(session: AsyncSession, competition_id: int) -> list[Signup]:
+    """Everyone signed up and not dropped out, in signup order."""
+    rows = await session.scalars(
+        select(Signup)
+        .where(Signup.competition_id == competition_id, Signup.dropped_out_at.is_(None))
+        .order_by(Signup.created_at, Signup.id)
+    )
+    return list(rows.all())
+
+
 async def update_competition(
     session: AsyncSession,
     competition: Competition,
     *,
+    name: str,
     starts_at: datetime,
     ends_at: datetime,
     buy_in_gp: int | None = None,
 ) -> None:
+    name = normalize_competition_name(name)
     validate_period(starts_at=starts_at, ends_at=ends_at, draft_at=competition.draft_at)
     await _ensure_no_overlap(
         session,
@@ -115,6 +151,7 @@ async def update_competition(
         ends_at=ends_at,
         exclude_id=competition.id,
     )
+    competition.name = name
     competition.starts_at = starts_at
     competition.ends_at = ends_at
     if buy_in_gp is not None:

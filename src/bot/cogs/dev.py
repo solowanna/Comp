@@ -105,7 +105,10 @@ class DevCog(commands.Cog):
         starts_at = datetime.now(UTC).replace(second=0, microsecond=0) + timedelta(days=1)
         try:
             message = await launch_competition(
-                interaction, starts_at=starts_at, ends_at=starts_at + timedelta(days=7)
+                interaction,
+                name="Test competition",
+                starts_at=starts_at,
+                ends_at=starts_at + timedelta(days=7),
             )
         except InvalidInputError as exc:
             await reply(

@@ -40,6 +40,7 @@ async def post_announcement(
 ) -> str | None:
     """Post an embed (and optional buttons) about a competition to the announcement channel.
 
+    The embed's title links to the competition's page on the website (if WEBSITE_URL is set).
     The message is tracked for the competition. Returns a warning for Hosts on failure.
     """
     config = await bot.guild_config(competition.guild_id)
@@ -49,6 +50,7 @@ async def post_announcement(
     if not isinstance(channel, discord.abc.Messageable):
         log.warning("Announcement channel %s not found", config.announcement_channel_id)
         return "⚠️ The announcement channel wasn't found. Run `/init` again to set it."
+    embed.url = bot.settings.competition_url(competition.public_key)
     try:
         if view is None:
             message = await channel.send(embed=embed)

@@ -5,10 +5,14 @@ import pytest
 from bot.config import Settings
 from bot.db.models import Competition
 from bot.domain import (
+    PUBLIC_KEY_ALPHABET,
+    PUBLIC_KEY_LENGTH,
     DonationKind,
     InvalidInputError,
     compute_signups_close,
     format_gp,
+    new_public_key,
+    normalize_competition_name,
     normalize_osrs_username,
     parse_close_hours,
     parse_gp,
@@ -201,3 +205,49 @@ def test_gp_input_round_trips():
     for amount in (5_000_000, 1_500_000, 250_000, 2_000_000_000):
         assert parse_gp(gp_input(amount)) == amount
     assert gp_input(5_000_000) == "5m"
+
+
+def test_new_public_key():
+    keys = {new_public_key() for _ in range(1000)}
+    assert len(keys) == 1000
+    assert all(len(key) == PUBLIC_KEY_LENGTH for key in keys)
+    assert set("".join(keys)) <= set(PUBLIC_KEY_ALPHABET)
+
+
+def test_normalize_competition_name():
+    assert normalize_competition_name("  Winter   Bingo ") == "Winter Bingo"
+    for bad in ("", "   ", "x" * 51):
+        with pytest.raises(InvalidInputError):
+            normalize_competition_name(bad)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("https://comp.example.com/", "https://comp.example.com/c/dpqsj88g"),
+        ("http://127.0.0.1:8000", "http://127.0.0.1:8000/c/dpqsj88g"),
+        ("", None),
+    ],
+)
+def test_competition_url(raw, expected):
+    settings = Settings(
+        discord_token="x",
+        guild_id=1,
+        postgres_user="u",
+        postgres_password="p",
+        postgres_db="d",
+        website_url=raw,
+    )
+    assert settings.competition_url("dpqsj88g") == expected
+
+
+def test_website_url_needs_a_scheme():
+    with pytest.raises(ValueError, match="WEBSITE_URL must start with"):
+        Settings(
+            discord_token="x",
+            guild_id=1,
+            postgres_user="u",
+            postgres_password="p",
+            postgres_db="d",
+            website_url="comp.example.com",
+        )

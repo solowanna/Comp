@@ -239,8 +239,21 @@ class _RetryDonationView(ui.View):
 # --- List (and removing a donation added by mistake) ------------------------------------
 
 
-async def show_donations(interaction: discord.Interaction, competition: Competition | None) -> None:
-    """Private list of a competition's donations (or the held ones), with a remove picker."""
+DONATIONS_HELP = (
+    "-# Add one with `/donation add`. Donations count towards the prize pool; buy-in "
+    "donations pay for players you pick with `/buyin`."
+)
+
+
+async def show_donations(
+    interaction: discord.Interaction, competition: Competition | None, *, back: bool = False
+) -> None:
+    """Private list of a competition's donations (or the held ones), with a remove picker.
+
+    back: opened from the host panel's Manage menu, so add a Back button to it.
+    """
+    from bot.host_panel import ManageButton, back_view  # Imports this module's neighbours.
+
     bot: CompBot = interaction.client  # type: ignore[assignment]
     guild_id: int = interaction.guild_id  # type: ignore[assignment]
     competition_id = competition.id if competition else None
@@ -251,7 +264,13 @@ async def show_donations(interaction: discord.Interaction, competition: Competit
         used = await donations_svc.spots_used(session, [d.id for d in donations if d.kind.buys_in])
     scope = "this competition" if competition else "the next competition (held)"
     if not donations:
-        await reply(interaction, f"No donations for {scope} yet. Add one with `/donation add`.")
+        await reply(
+            interaction,
+            f"💝 **No donations for {scope} yet**\n{DONATIONS_HELP}",
+            view=back_view(ManageButton, competition.id)
+            if back and competition
+            else discord.utils.MISSING,
+        )
         return
 
     total = sum(d.amount_gp for d in donations)
@@ -261,7 +280,7 @@ async def show_donations(interaction: discord.Interaction, competition: Competit
         if d.kind.buys_in:
             line += f" ({used.get(d.id, 0)}/{d.spots} used)"
         lines.append(line)
-    description, shown = "", 0
+    description, shown = f"{DONATIONS_HELP}\n\n", 0
     for line in lines:
         if len(description) + len(line) + 1 > 3900:  # Embed descriptions max 4096.
             break
@@ -285,6 +304,7 @@ async def show_donations(interaction: discord.Interaction, competition: Competit
             ),
             donations[-25:],
             competition,
+            back=back,
         ),
         allowed_mentions=discord.AllowedMentions.none(),
     )
@@ -298,9 +318,12 @@ class _RemoveDonationView(ui.View):
         names: dict[int, str],  # Donor display names (select options can't show mentions).
         donations: list[Donation],
         competition: Competition | None,
+        *,
+        back: bool,
     ) -> None:
         super().__init__(timeout=REPLY_TTL)
         self.competition = competition
+        self.back = back
         self.select = ui.Select(
             placeholder="Remove a donation added by mistake…",
             options=[
@@ -314,6 +337,10 @@ class _RemoveDonationView(ui.View):
         )
         self.select.callback = self._picked
         self.add_item(self.select)
+        if back and competition is not None:
+            from bot.host_panel import ManageButton, back_button
+
+            self.add_item(back_button(ManageButton, competition.id))
 
     async def _picked(self, interaction: discord.Interaction) -> None:
         if message := await host_denial(interaction):
@@ -323,21 +350,23 @@ class _RemoveDonationView(ui.View):
         await reply(
             interaction,
             "Remove this donation? It's also removed from the public messages.",
-            view=_ConfirmRemoveView(donation_id, self.competition),
+            view=_ConfirmRemoveView(donation_id, self.competition, back=self.back),
         )
 
 
 class _ConfirmRemoveView(ui.View):
-    def __init__(self, donation_id: int, competition: Competition | None) -> None:
+    def __init__(self, donation_id: int, competition: Competition | None, *, back: bool) -> None:
         super().__init__(timeout=REPLY_TTL)
         self.donation_id = donation_id
         self.competition = competition
+        self.back = back  # Whether the list itself has a Back button.
 
     @ui.button(label="Remove donation", style=discord.ButtonStyle.danger, emoji="🗑️")
     async def confirm(self, interaction: discord.Interaction, _: ui.Button) -> None:
         if message := await host_denial(interaction):
             await reply(interaction, message)
             return
+        self.remove_item(self.confirm)  # Only Back is left, to see the updated list.
         bot: CompBot = interaction.client  # type: ignore[assignment]
         try:
             async with bot.session() as session:
@@ -348,22 +377,25 @@ class _ConfirmRemoveView(ui.View):
                 )
                 await session.commit()
         except InvalidInputError as exc:
-            await interaction.response.edit_message(content=str(exc), view=None)
+            await interaction.response.edit_message(content=str(exc), view=self)
             return
         log.info("Donation %s removed by Host %s", donation.id, interaction.user)
         await interaction.response.edit_message(
             content=f"🗑️ Removed <@{donation.donor_discord_user_id}>'s donation of "
             f"{describe_donation(donation)}.",
-            view=None,
+            view=self,
             allowed_mentions=discord.AllowedMentions.none(),
         )
         await after_donation_change(
             bot, donation.guild_id, self.competition, donation.donor_discord_user_id
         )
 
-    @ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
-    async def cancel(self, interaction: discord.Interaction, _: ui.Button) -> None:
-        await interaction.response.edit_message(content="Cancelled.", view=None)
+    @ui.button(label="Back", style=discord.ButtonStyle.secondary, emoji="◀️")
+    async def to_list(self, interaction: discord.Interaction, _: ui.Button) -> None:
+        if message := await host_denial(interaction):
+            await reply(interaction, message)
+            return
+        await show_donations(interaction, self.competition, back=self.back)
 
 
 # --- Commands -------------------------------------------------------------------

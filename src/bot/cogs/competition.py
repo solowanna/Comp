@@ -14,6 +14,7 @@ from bot.cogs.signup import publish_donor, signup_view
 from bot.domain import (
     DATETIME_HINT,
     DEFAULT_BUY_IN_GP,
+    MAX_COMPETITION_NAME_LENGTH,
     InvalidInputError,
     gp_input,
     parse_gp,
@@ -21,7 +22,7 @@ from bot.domain import (
 )
 from bot.embeds import competition_embed
 from bot.host_panel import send_host_panel
-from bot.replies import reply
+from bot.replies import defer_reply, reply
 from bot.services import competitions as svc
 from bot.services import donations as donations_svc
 
@@ -34,6 +35,7 @@ log = logging.getLogger(__name__)
 async def launch_competition(
     interaction: discord.Interaction,
     *,
+    name: str,
     starts_at: datetime,
     ends_at: datetime,
     buy_in_gp: int = DEFAULT_BUY_IN_GP,
@@ -48,6 +50,7 @@ async def launch_competition(
         competition = await svc.create_competition(
             session,
             guild_id=interaction.guild_id,  # type: ignore[arg-type]  # guild_only
+            name=name,
             starts_at=starts_at,
             ends_at=ends_at,
             buy_in_gp=buy_in_gp,
@@ -61,7 +64,7 @@ async def launch_competition(
 
     embed = competition_embed(
         competition,
-        title="New competition",
+        title=f"New competition: {discord.utils.escape_markdown(competition.name)}",
         description="Click **Manage signup** below (or use `/signup`) to join!",
     )
     if warning := await post_announcement(bot, competition, embed, signup_view(competition.id)):
@@ -87,14 +90,23 @@ class CreateCompetitionModal(ui.Modal, title="New competition"):
     """Form behind /competition start. Defaults refill it after a validation error."""
 
     def __init__(
-        self, *, start: str | None = None, end: str | None = None, buy_in: str | None = None
+        self,
+        *,
+        name: str | None = None,
+        start: str | None = None,
+        end: str | None = None,
+        buy_in: str | None = None,
     ):
         super().__init__()
+        self.name = ui.TextInput(
+            placeholder="e.g. Winter Bingo", max_length=MAX_COMPETITION_NAME_LENGTH, default=name
+        )
         self.start = ui.TextInput(placeholder=DATETIME_HINT, default=start)
         self.end = ui.TextInput(placeholder=DATETIME_HINT, default=end)
         self.buy_in = ui.TextInput(
             placeholder="e.g. 5m", max_length=20, default=buy_in or gp_input(DEFAULT_BUY_IN_GP)
         )
+        self.add_item(ui.Label(text="Name", component=self.name))
         self.add_item(ui.Label(text="Start (UTC)", component=self.start))
         self.add_item(ui.Label(text="End (UTC)", component=self.end))
         self.add_item(
@@ -110,16 +122,22 @@ class CreateCompetitionModal(ui.Modal, title="New competition"):
             await reply(interaction, denial)
             return
         # Posting the announcement and host panel can take longer than 3 s.
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await defer_reply(interaction)
         try:
             message = await launch_competition(
                 interaction,
+                name=self.name.value,
                 starts_at=parse_utc_datetime(self.start.value),
                 ends_at=parse_utc_datetime(self.end.value),
                 buy_in_gp=parse_gp(self.buy_in.value),
             )
         except InvalidInputError as exc:
-            retry = _RetryView(start=self.start.value, end=self.end.value, buy_in=self.buy_in.value)
+            retry = _RetryView(
+                name=self.name.value,
+                start=self.start.value,
+                end=self.end.value,
+                buy_in=self.buy_in.value,
+            )
             await reply(interaction, f"{exc}\nNothing was created.", view=retry, keep=True)
             return
         await reply(interaction, message)
@@ -132,9 +150,9 @@ class CreateCompetitionModal(ui.Modal, title="New competition"):
 class _RetryView(ui.View):
     """ "Try again" after a validation error: reopens the form with what was typed."""
 
-    def __init__(self, *, start: str, end: str, buy_in: str) -> None:
+    def __init__(self, *, name: str, start: str, end: str, buy_in: str) -> None:
         super().__init__(timeout=None)  # Kept until dismissed, so the button keeps working.
-        self.values = {"start": start, "end": end, "buy_in": buy_in}
+        self.values = {"name": name, "start": start, "end": end, "buy_in": buy_in}
 
     @ui.button(label="Try again", style=discord.ButtonStyle.primary, emoji="✏️")
     async def retry(self, interaction: discord.Interaction, _: ui.Button) -> None:

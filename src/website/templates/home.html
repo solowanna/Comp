@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "base.html" import when %}
+{% block content %}
+<main class="band">
+  <h1>Competitions</h1>
+  {% if competitions %}
+  <ul class="competitions">
+    {% for c in competitions %}
+    <li><a href="/c/{{ c.key }}">
+      <strong>{{ c.name }}</strong>
+      <span>{{ c.status }}</span>
+      <span>{{ when(c.starts_at) }} to {{ when(c.ends_at) }}</span>
+    </a></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>No competitions yet. New ones show up here as soon as a Host starts one in Discord.</p>
+  {% endif %}
+</main>
+{% endblock %}

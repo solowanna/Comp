@@ -5,10 +5,12 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from bot.domain import (
     DEFAULT_BUY_IN_GP,
+    MAX_COMPETITION_NAME_LENGTH,
     CaptainPreference,
     CombatAchievementTier,
     DonationKind,
     EhbRange,
+    new_public_key,
 )
 
 
@@ -52,7 +54,13 @@ class Competition(Base):
     __tablename__ = "competitions"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    # Random, created automatically; use this in public places (website URLs), never `id`.
+    # It identifies the competition but is not a secret: don't use it to grant access.
+    public_key: Mapped[str] = mapped_column(
+        String(16), unique=True, index=True, default=new_public_key
+    )
     guild_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    name: Mapped[str] = mapped_column(String(MAX_COMPETITION_NAME_LENGTH))
     # Draft is set later from the host panel; both are NULL until then.
     draft_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     signups_close_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

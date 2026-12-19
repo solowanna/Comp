@@ -1,0 +1,44 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #14201b);
+  --ink: light-dark(#17231d, #eef3ef);
+  --muted: light-dark(#52625a, #a9bab0);
+  --line: light-dark(#d5ddd8, #32443b);
+  --field: #1d4a38;
+  --gold: #ffd34d;
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, sans-serif; }
+.band { padding-inline: max(16px, calc((100% - 1080px) / 2)); }
+header { padding-block: 14px; background: #153a2b; }
+header a { color: #fff; font-weight: 600; text-decoration: none; }
+main { padding-block: 32px 64px; }
+h1 { margin: 0 0 12px; font-size: clamp(32px, 6vw, 52px); line-height: 1.05; text-wrap: balance; }
+h2 { margin: 36px 0 12px; font-size: 22px; line-height: 1.2; }
+main > h2:first-child { margin-top: 0; }
+a { color: inherit; }
+a:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+
+.hero {
+  display: flex; flex-wrap: wrap; gap: 32px; align-items: end; justify-content: space-between;
+  padding-block: clamp(40px, 8vw, 88px); background: var(--field); color: #fff;
+}
+.hero h1 { overflow-wrap: anywhere; }
+.hero .pool { color: var(--gold); font-size: 26px; font-weight: 700; }
+.hero p { margin: 0; }
+.hero .status { margin-bottom: 8px; font-size: 18px; font-weight: 600; }
+.hero dl { display: flex; gap: 40px; margin: 0; }
+.hero dd { margin: 0; font-size: 44px; font-weight: 700; line-height: 1.1; }
+
+.schedule, .players, .competitions { margin: 0; padding: 0; list-style: none; }
+.schedule { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px 24px; }
+.schedule span { display: block; color: var(--muted); }
+.players { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0 24px; }
+.players li { padding: 9px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.competitions a {
+  display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 16px 0;
+  border-bottom: 1px solid var(--line); text-decoration: none;
+}
+.competitions strong { flex: 1 1 220px; overflow-wrap: anywhere; }
+.competitions span:nth-child(2) { flex: 0 0 130px; }
+.competitions a:hover strong { text-decoration: underline; }

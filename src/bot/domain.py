@@ -1,8 +1,18 @@
 """Pure domain types and helpers (no Discord or database dependencies)."""
 
 import re
+import secrets
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+
+# No 0/o, 1/l/i: easy to read out and type over.
+PUBLIC_KEY_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"
+PUBLIC_KEY_LENGTH = 8
+
+
+def new_public_key() -> str:
+    """Random key to identify something publicly (e.g. in a website URL). Not a secret."""
+    return "".join(secrets.choice(PUBLIC_KEY_ALPHABET) for _ in range(PUBLIC_KEY_LENGTH))
 
 
 class CaptainPreference(StrEnum):
@@ -43,6 +53,7 @@ _OSRS_NAME_RE = re.compile(r"^[A-Za-z0-9 _-]{1,12}$")
 DATETIME_FORMATS = ("%Y-%m-%d %H:%M", "%Y-%m-%d")
 DATETIME_HINT = "YYYY-MM-DD HH:MM (UTC)"
 DEFAULT_SIGNUP_CLOSE_HOURS = 3
+MAX_COMPETITION_NAME_LENGTH = 50
 MAX_SIGNUP_CLOSE_HOURS = 168
 
 
@@ -55,6 +66,15 @@ def normalize_osrs_username(raw: str) -> str:
     if not _OSRS_NAME_RE.fullmatch(name):
         raise InvalidInputError(
             "OSRS usernames are 1-12 characters: letters, numbers, spaces, - and _."
+        )
+    return name
+
+
+def normalize_competition_name(raw: str) -> str:
+    name = " ".join(raw.split())
+    if not 1 <= len(name) <= MAX_COMPETITION_NAME_LENGTH:
+        raise InvalidInputError(
+            f"The competition name must be 1 to {MAX_COMPETITION_NAME_LENGTH} characters."
         )
     return name
 

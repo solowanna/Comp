@@ -22,6 +22,7 @@ from bot.domain import (
     DATETIME_FORMATS,
     DATETIME_HINT,
     DEFAULT_SIGNUP_CLOSE_HOURS,
+    MAX_COMPETITION_NAME_LENGTH,
     InvalidInputError,
     format_gp,
     gp_input,
@@ -30,7 +31,7 @@ from bot.domain import (
     parse_utc_datetime,
 )
 from bot.embeds import competition_embed
-from bot.replies import REPLY_TTL, reply
+from bot.replies import REPLY_TTL, defer_reply, reply
 from bot.services import competitions as svc
 
 if TYPE_CHECKING:
@@ -65,6 +66,7 @@ def panel_embed(competition: Competition, counts: svc.SignupCounts) -> discord.E
         name="🏆 Prize pool",
         value=f"**{format_gp(counts.prize_pool_gp)}**\nBuy-in: {format_gp(competition.buy_in_gp)}",
     )
+    embed.set_footer(text=f"Competition key: {competition.public_key}")
     return embed
 
 
@@ -93,13 +95,35 @@ def panel_view(competition_id: int) -> ui.View:
 def manage_view(competition_id: int) -> ui.View:
     """The Manage menu (private to the Host who clicked Manage)."""
     view = ui.View(timeout=REPLY_TTL)
-    view.add_item(PlayerSignupButton(competition_id))
-    view.add_item(EditCompetitionButton(competition_id))
-    view.add_item(SetDraftButton(competition_id))
-    view.add_item(PendingBuyInsButton(competition_id))
-    view.add_item(DonationsButton(competition_id))
-    view.add_item(DeleteCompetitionButton(competition_id))
+    rows = (
+        (EditCompetitionButton, SetDraftButton, DeleteCompetitionButton),  # The competition.
+        (PlayerSignupButton, PendingBuyInsButton, DonationsButton),  # Players and money.
+    )
+    for row, buttons in enumerate(rows):
+        for button in buttons:
+            item = button(competition_id)
+            item.row = row
+            view.add_item(item)
     return view
+
+
+def back_view(button: type[ui.DynamicItem[ui.Button]], competition_id: int) -> ui.View:
+    """Only a Back button. `button` is the one that opens the previous screen (e.g.
+    ManageButton for the Manage menu): Back is that same button with another label, so it
+    works like it, and reply() replaces the current message."""
+    view = ui.View(timeout=REPLY_TTL)
+    view.add_item(back_button(button, competition_id))
+    return view
+
+
+def back_button(
+    button: type[ui.DynamicItem[ui.Button]], competition_id: int
+) -> ui.DynamicItem[ui.Button]:
+    back = button(competition_id)  # type: ignore[arg-type]
+    back.item.label = "Back"
+    back.item.emoji = "◀️"
+    back.item.style = discord.ButtonStyle.secondary
+    return back
 
 
 async def send_host_panel(bot: CompBot, competition: Competition) -> bool:
@@ -171,17 +195,18 @@ class _PanelModal(ui.Modal):
                 confirmation = await self.apply(session, competition)
                 await session.commit()
         except InvalidInputError as exc:
-            await reply(interaction, str(exc))
+            # Keep the Manage menu, to open the form again from there.
+            await reply(interaction, str(exc), replace=False)
             return
 
         log.info("%s by %s: %s", type(self).__name__, interaction.user, confirmation)
         # Opened from the private Manage menu: update the panel message itself, not the menu.
         # Updating it and posting announcements can take longer than 3 s.
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        await defer_reply(interaction)
         await refresh_host_panel(bot, competition)
         if extra := await self.after_commit(bot, competition):
             confirmation = f"{confirmation}\n{extra}"
-        await reply(interaction, confirmation)
+        await reply(interaction, confirmation, view=back_view(ManageButton, competition.id))
 
     async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
         log.exception("Host panel modal failed", exc_info=error)
@@ -192,6 +217,7 @@ class _PanelModal(ui.Modal):
 class EditCompetitionModal(_PanelModal):
     def __init__(self, competition: Competition) -> None:
         super().__init__(title="Edit competition", competition_id=competition.id)
+        self.name = ui.TextInput(default=competition.name, max_length=MAX_COMPETITION_NAME_LENGTH)
         self.start = ui.TextInput(
             default=_fmt_input(competition.starts_at), placeholder=DATETIME_HINT
         )
@@ -199,6 +225,7 @@ class EditCompetitionModal(_PanelModal):
         self.buy_in = ui.TextInput(
             default=gp_input(competition.buy_in_gp), placeholder="e.g. 5m", max_length=20
         )
+        self.add_item(ui.Label(text="Name", component=self.name))
         self.add_item(ui.Label(text="Start (UTC)", component=self.start))
         self.add_item(ui.Label(text="End (UTC)", component=self.end))
         self.add_item(
@@ -213,6 +240,7 @@ class EditCompetitionModal(_PanelModal):
         await svc.update_competition(
             session,
             competition,
+            name=self.name.value,
             starts_at=parse_utc_datetime(self.start.value),
             ends_at=parse_utc_datetime(self.end.value),
             buy_in_gp=parse_gp(self.buy_in.value),
@@ -260,7 +288,7 @@ class SetDraftModal(_PanelModal):
         verb = "rescheduled" if self.rescheduled else "scheduled"
         embed = competition_embed(
             competition,
-            title=f"Draft {verb}",
+            title=f"{discord.utils.escape_markdown(competition.name)}: draft {verb}",
             description=(
                 f"Signups close {discord.utils.format_dt(competition.signup_deadline, 'R')}. "
                 "Click **Manage signup** below (or use `/signup`) to join or change your "
@@ -277,8 +305,8 @@ class EditCompetitionButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d
     def __init__(self, competition_id: int) -> None:
         super().__init__(
             ui.Button(
-                label="Edit competition",
-                style=discord.ButtonStyle.secondary,
+                label="Edit details",
+                style=discord.ButtonStyle.primary,
                 emoji="✏️",
                 custom_id=f"comp:{competition_id}:edit",
             )
@@ -302,7 +330,7 @@ class SetDraftButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):draf
         super().__init__(
             ui.Button(
                 label="Set draft",
-                style=discord.ButtonStyle.primary,
+                style=discord.ButtonStyle.secondary,
                 emoji="📅",
                 custom_id=f"comp:{competition_id}:draft",
             )
@@ -327,6 +355,7 @@ class _ConfirmDeleteView(ui.View):
     def __init__(self, competition_id: int) -> None:
         super().__init__(timeout=REPLY_TTL)
         self.competition_id = competition_id
+        self.add_item(back_button(ManageButton, competition_id))
 
     @ui.button(label="Delete competition", style=discord.ButtonStyle.danger, emoji="🗑️")
     async def confirm(self, interaction: discord.Interaction, _: ui.Button) -> None:
@@ -366,18 +395,12 @@ class _ConfirmDeleteView(ui.View):
         result = await interaction.edit_original_response(content=content)
         await result.delete(delay=REPLY_TTL)
 
-    @ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
-    async def cancel(self, interaction: discord.Interaction, _: ui.Button) -> None:
-        await interaction.response.edit_message(
-            content="Nothing was deleted.", view=None, delete_after=REPLY_TTL
-        )
-
 
 class DeleteCompetitionButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):delete"):
     def __init__(self, competition_id: int) -> None:
         super().__init__(
             ui.Button(
-                label="Delete competition",
+                label="Delete",
                 style=discord.ButtonStyle.danger,
                 emoji="🗑️",
                 custom_id=f"comp:{competition_id}:delete",
@@ -429,13 +452,21 @@ class PendingBuyInsButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+)
         competition = await _load_for_host(interaction, self.competition_id)
         if competition is None:
             return
-        await show_pending_buy_ins(interaction, competition)
+        await show_pending_buy_ins(interaction, competition, back=True)
+
+
+PENDING_BUY_INS_HELP = (
+    "-# Players marked with `/buyin` before they signed up. They're bought in automatically "
+    "when they sign up."
+)
 
 
 async def show_pending_buy_ins(
-    interaction: discord.Interaction, competition: Competition | None
+    interaction: discord.Interaction, competition: Competition | None, *, back: bool = False
 ) -> None:
     """Privately list pending buy-ins, with a picker to remove one added by mistake.
+
+    back: opened from the Manage menu, so add a Back button to it.
 
     competition None: the buy-ins held for the next competition. Caller checks the Host role.
     """
@@ -451,9 +482,15 @@ async def show_pending_buy_ins(
     if not pending:
         await reply(
             interaction,
-            "No pending buy-ins: everyone marked with `/buyin` has signed up."
-            if competition
-            else "No buy-ins are held for the next competition.",
+            (
+                "⏳ **No pending buy-ins**"
+                if competition
+                else "⏳ **No buy-ins held for the next competition**"
+            )
+            + f"\n{PENDING_BUY_INS_HELP}",
+            view=back_view(ManageButton, competition.id)
+            if back and competition
+            else discord.utils.MISSING,
         )
         return
     lines = []
@@ -466,7 +503,7 @@ async def show_pending_buy_ins(
             line += " 💝 paid by a donation"
         lines.append(line)
     # Embed descriptions are capped at 4096 characters.
-    description, shown = "", 0
+    description, shown = f"{PENDING_BUY_INS_HELP}\n\n", 0
     for line in lines:
         if len(description) + len(line) + 1 > 3900:
             break
@@ -481,7 +518,6 @@ async def show_pending_buy_ins(
         description=description,
         colour=discord.Colour.yellow(),
     )
-    embed.set_footer(text="Bought in with /buyin, not signed up yet. Applied when they sign up.")
     removable = pending[-25:]  # Select menus hold at most 25 options.
     names = await display_names(
         interaction.client, interaction.guild, {p.discord_user_id for p in removable}
@@ -489,7 +525,7 @@ async def show_pending_buy_ins(
     await reply(
         interaction,
         embed=embed,
-        view=_RemovePendingView(names, removable, competition),
+        view=_RemovePendingView(names, removable, competition, back=back),
         allowed_mentions=discord.AllowedMentions.none(),
     )
 
@@ -502,10 +538,13 @@ class _RemovePendingView(ui.View):
         names: dict[int, str],  # Display names (select options can't show mentions).
         pending: list,
         competition: Competition | None,
+        *,
+        back: bool,
     ) -> None:
         super().__init__(timeout=REPLY_TTL)
         self.names = names
         self.competition = competition
+        self.back = back
         self.select = ui.Select(
             placeholder="Remove a pending buy-in added by mistake…",
             options=[
@@ -522,6 +561,8 @@ class _RemovePendingView(ui.View):
         )
         self.select.callback = self._picked
         self.add_item(self.select)
+        if back and competition is not None:
+            self.add_item(back_button(ManageButton, competition.id))
 
     async def _picked(self, interaction: discord.Interaction) -> None:
         if message := await host_denial(interaction):
@@ -531,21 +572,25 @@ class _RemovePendingView(ui.View):
             interaction,
             "Remove this pending buy-in? The player is no longer marked as bought in "
             "when they sign up; a donation spot it used becomes free again.",
-            view=_ConfirmRemovePendingView(int(self.select.values[0]), self.competition),
+            view=_ConfirmRemovePendingView(
+                int(self.select.values[0]), self.competition, back=self.back
+            ),
         )
 
 
 class _ConfirmRemovePendingView(ui.View):
-    def __init__(self, pending_id: int, competition: Competition | None) -> None:
+    def __init__(self, pending_id: int, competition: Competition | None, *, back: bool) -> None:
         super().__init__(timeout=REPLY_TTL)
         self.pending_id = pending_id
         self.competition = competition
+        self.back = back  # Whether the list itself has a Back button.
 
     @ui.button(label="Remove pending buy-in", style=discord.ButtonStyle.danger, emoji="🗑️")
     async def confirm(self, interaction: discord.Interaction, _: ui.Button) -> None:
         if message := await host_denial(interaction):
             await reply(interaction, message)
             return
+        self.remove_item(self.confirm)  # Only Back is left, to see the updated list.
         bot: CompBot = interaction.client  # type: ignore[assignment]
         try:
             async with bot.session() as session:
@@ -556,22 +601,25 @@ class _ConfirmRemovePendingView(ui.View):
                 )
                 await session.commit()
         except InvalidInputError as exc:
-            await interaction.response.edit_message(content=str(exc), view=None)
+            await interaction.response.edit_message(content=str(exc), view=self)
             return
         log.info(
             "Pending buy-in for %s removed by Host %s", pending.discord_user_id, interaction.user
         )
         await interaction.response.edit_message(
             content=f"🗑️ Removed the pending buy-in for <@{pending.discord_user_id}>.",
-            view=None,
+            view=self,
             allowed_mentions=discord.AllowedMentions.none(),
         )
         if self.competition is not None:
             await refresh_host_panel(bot, self.competition)
 
-    @ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
-    async def cancel(self, interaction: discord.Interaction, _: ui.Button) -> None:
-        await interaction.response.edit_message(content="Cancelled.", view=None)
+    @ui.button(label="Back", style=discord.ButtonStyle.secondary, emoji="◀️")
+    async def to_list(self, interaction: discord.Interaction, _: ui.Button) -> None:
+        if message := await host_denial(interaction):
+            await reply(interaction, message)
+            return
+        await show_pending_buy_ins(interaction, self.competition, back=self.back)
 
 
 class DonationsButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):donations"):
@@ -600,7 +648,7 @@ class DonationsButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):don
             return
         from bot.cogs.donations import show_donations  # Imports host_panel indirectly.
 
-        await show_donations(interaction, competition)
+        await show_donations(interaction, competition, back=True)
 
 
 class PlayerSignupButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):player"):
@@ -609,8 +657,8 @@ class PlayerSignupButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):
     def __init__(self, competition_id: int) -> None:
         super().__init__(
             ui.Button(
-                label="Player signup",
-                style=discord.ButtonStyle.primary,
+                label="Player signups",
+                style=discord.ButtonStyle.secondary,
                 emoji="🔎",
                 custom_id=f"comp:{competition_id}:player",
             )
@@ -628,7 +676,9 @@ class PlayerSignupButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):
         if competition is not None:
             await reply(
                 interaction,
-                "🔎 Whose signup do you want to see?",
+                "🔎 **Whose signup do you want to see?**\n"
+                "-# Opens their signup card, where you can mark the buy-in, edit the signup or "
+                "drop them out.",
                 view=_PickPlayerView(competition.id),
             )
 
@@ -640,11 +690,12 @@ class _PickPlayerView(ui.View):
         self.select = ui.UserSelect(placeholder="Pick a player…")
         self.select.callback = self._picked
         self.add_item(self.select)
+        self.add_item(back_button(ManageButton, competition_id))
 
     async def _picked(self, interaction: discord.Interaction) -> None:
         competition = await _load_for_host(interaction, self.competition_id)
         if competition is not None:
-            await reply_signup_card(interaction, competition.id, self.select.values[0])
+            await reply_signup_card(interaction, competition.id, self.select.values[0], back=True)
 
 
 class ManageButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):manage"):
@@ -671,15 +722,5 @@ class ManageButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):manage
         competition = await _load_for_host(interaction, self.competition_id)
         if competition is None:
             return
-        await reply(
-            interaction,
-            "⚙️ **Manage the competition**\n"
-            "🔎 **Player signup**: pick a player to see their signup card (buy-in, edit, "
-            "drop out)\n"
-            "✏️ **Edit competition**: dates and buy-in\n"
-            "📅 **Set draft**: draft date and when signups close\n"
-            "⏳ **Pending buy-ins**: players bought in before signing up\n"
-            "💝 **Donations**: list, or remove one added by mistake\n"
-            "🗑️ **Delete competition**",
-            view=manage_view(competition.id),
-        )
+        # No explanations: the button labels say what they do.
+        await reply(interaction, "**Manage competition**", view=manage_view(competition.id))
