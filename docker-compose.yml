@@ -27,8 +27,29 @@ services:
       db:
         condition: service_healthy
     ports:
-      # Only reachable from this machine; put an HTTPS reverse proxy in front to publish it.
+      # Only reachable from this machine; in production, caddy (below) publishes it.
       - "127.0.0.1:${WEBSITE_PORT:-8000}:8000"
+    restart: unless-stopped
+
+  # HTTPS in front of the website. Production only: needs COMPOSE_PROFILES=prod, a public
+  # server and a domain (WEBSITE_URL). See docs/DEPLOY.md.
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["prod"]
+    env_file: .env.${APP_ENV:-dev}
+    environment:
+      DISCORD_TOKEN: ""  # Caddy only needs WEBSITE_URL.
+      POSTGRES_PASSWORD: ""
+    depends_on:
+      - website
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data  # The certificates: keep this volume.
+      - caddy-config:/config
     restart: unless-stopped
 
   db:
@@ -56,3 +77,5 @@ services:
 
 volumes:
   db-data:
+  caddy-data:
+  caddy-config:

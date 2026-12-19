@@ -45,9 +45,13 @@ To hide `/competition` from regular members in the Discord UI as well, use Serve
 
 `docker compose up -d --build` also starts a public, read-only website at <http://localhost:8000> (set `WEBSITE_PORT` to use another port). It lists the competitions; each has its own page (`/c/<competition key>`, the key is at the bottom of the host panel) with the name, prize pool, schedule, who signed up and who bought in. Only OSRS usernames are shown, no Discord accounts or other signup answers.
 
-It's only reachable from the machine it runs on. To publish it, put a reverse proxy with HTTPS in front.
+It's only reachable from the machine it runs on. In production, Caddy puts it online with HTTPS.
 
 Set `WEBSITE_URL` in `.env.<env>` to its public address (e.g. `https://comp.example.com`) to make the title of Discord announcements a link to the competition's page. Leave it empty for a plain title.
+
+## Deploying
+
+See [docs/DEPLOY.md](docs/DEPLOY.md) for putting it all on a server, step by step.
 
 ## Development
 
