@@ -344,7 +344,7 @@ class CaptainsView(_PlayerSelectView):
         captains = {s.id for group in state.captains for s in group}
         for captain in [*(s for g in state.captains for s in g), *state.dropped_captains]:
             option = player_option(
-                captain, state.partners.get(captain.id), "captain, choose to remove"
+                captain, state.partners.get(captain.id), "captain, choose to remove", stats=False
             )
             option.emoji = "👑"  # type: ignore[assignment]
             options.append(option)
@@ -354,7 +354,7 @@ class CaptainsView(_PlayerSelectView):
             (CaptainPreference.NO, ""),
         ):
             options += [
-                player_option(s, state.partners.get(s.id), wish)
+                player_option(s, state.partners.get(s.id), wish, stats=False)
                 for s in state.available
                 if s.captain is preference and s.id not in captains
             ]
