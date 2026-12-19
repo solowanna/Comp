@@ -11,11 +11,11 @@ import random
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.db.models import Competition, Signup, Team, TeamMember
-from bot.domain import InvalidInputError
+from bot.domain import DRAFT_KEY_RE, InvalidInputError, new_draft_key
 from bot.draft_rules import turn
 
 MAX_TEAMS = 25
@@ -24,14 +24,14 @@ MAX_TEAMS = 25
 @dataclass
 class DraftTeam:
     id: int
+    number: int  # 1, 2, ... in draft order.
     chosen: Signup  # The captain the Hosts chose.
     captains: list[Signup] = field(default_factory=list)  # Active ones.
     players: list[Signup] = field(default_factory=list)  # Active, captains included.
 
     @property
     def name(self) -> str:
-        names = [c.osrs_username for c in self.captains] or [self.chosen.osrs_username]
-        return f"Team {' & '.join(names)}"
+        return f"Team {self.number}"
 
 
 @dataclass(frozen=True)
@@ -138,7 +138,7 @@ async def load_draft(session: AsyncSession, competition_id: int) -> DraftState:
             one_sided.append((signup, other))
 
     teams = {
-        t.id: DraftTeam(id=t.id, chosen=by_id[t.captain_signup_id])
+        t.id: DraftTeam(id=t.id, number=t.position + 1, chosen=by_id[t.captain_signup_id])
         for t in await session.scalars(
             select(Team).where(Team.competition_id == competition_id).order_by(Team.position)
         )
@@ -179,6 +179,28 @@ async def load_draft(session: AsyncSession, competition_id: int) -> DraftState:
     )
 
 
+async def get_draft_key(session: AsyncSession, competition_id: int, *, renew: bool = False) -> str:
+    """The secret key of the draft page; made the first time. renew: replace it, so the old
+    link stops working."""
+    competition = await session.get(Competition, competition_id, with_for_update=True)
+    if competition is None:
+        raise InvalidInputError("This competition no longer exists.")
+    if competition.draft_key is None or renew:
+        competition.draft_key = new_draft_key()
+        await session.flush()
+    return competition.draft_key
+
+
+async def get_competition_id_by_draft_key(
+    session: AsyncSession, *, guild_id: int, key: str
+) -> int | None:
+    if not DRAFT_KEY_RE.fullmatch(key):
+        return None
+    return await session.scalar(
+        select(Competition.id).where(Competition.guild_id == guild_id, Competition.draft_key == key)
+    )
+
+
 async def _lock(session: AsyncSession, competition_id: int) -> DraftState:
     """The current draft; other changes to it wait until this one is committed."""
     await session.execute(
@@ -194,18 +216,79 @@ async def _lock_setup(session: AsyncSession, competition_id: int) -> DraftState:
     return state
 
 
-async def toggle_captain(
-    session: AsyncSession, competition_id: int, signup_id: int, now: datetime
-) -> bool:
-    """Choose a player as captain (their partner is captain too), or undo that for someone who
-    already is. Before the draft starts. Returns whether they're captain now."""
+@dataclass(frozen=True)
+class CaptainLink:
+    names: list[str]  # The captain, and their partner if they have one.
+    team: DraftTeam | None  # None before the draft.
+    key: str
+
+
+async def get_captain_links(
+    session: AsyncSession, competition_id: int, *, renew: bool = False
+) -> list[CaptainLink]:
+    """One secret key per team, made the first time. renew: replace them all."""
+    state = await _lock(session, competition_id)
+    if renew:
+        await session.execute(
+            update(Signup)
+            .where(Signup.competition_id == competition_id)
+            .values(captain_key=None)
+            .execution_options(synchronize_session="fetch")
+        )
+    teams: list[tuple[list[Signup], DraftTeam | None]] = (
+        [(t.captains, t) for t in state.teams if t.captains]
+        if state.started
+        else [(group, None) for group in state.captains]
+    )
+    links = []
+    for captains, team in teams:
+        holder = next((c for c in captains if c.captain_key), captains[0])
+        if holder.captain_key is None:
+            holder.captain_key = new_draft_key()
+        names = [c.osrs_username for c in captains]
+        links.append(CaptainLink(names=names, team=team, key=holder.captain_key))
+    await session.flush()
+    return links
+
+
+async def get_captain_by_key(
+    session: AsyncSession, *, guild_id: int, key: str
+) -> tuple[int, int] | None:
+    """(competition id, signup id) of the captain with this link. Whether they're still
+    captain follows from the draft: see is_active_captain."""
+    if not DRAFT_KEY_RE.fullmatch(key):
+        return None
+    row = (
+        await session.execute(
+            select(Signup.competition_id, Signup.id)
+            .join(Competition, Competition.id == Signup.competition_id)
+            .where(Competition.guild_id == guild_id, Signup.captain_key == key)
+        )
+    ).first()
+    return (row[0], row[1]) if row else None
+
+
+def is_active_captain(state: DraftState, signup_id: int) -> bool:
+    groups = [t.captains for t in state.teams] if state.started else state.captains
+    return any(c.id == signup_id for group in groups for c in group)
+
+
+async def set_captain(
+    session: AsyncSession, competition_id: int, signup_id: int, *, captain: bool, now: datetime
+) -> None:
+    """Choose a player as captain (their partner is captain too), or undo that. Before the
+    draft starts. Nothing happens if it's already so, e.g. after a double click."""
     state = await _lock_setup(session, competition_id)
-    for group in [*state.captains, *([s] for s in state.dropped_captains)]:
-        if signup_id in {s.id for s in group}:
-            for signup in group:
-                signup.captain_chosen_at = None
-            await session.flush()
-            return False
+    groups = [*state.captains, *([s] for s in state.dropped_captains)]
+    group = next((g for g in groups if signup_id in {s.id for s in g}), None)
+    if not captain:
+        for signup in group or []:
+            signup.captain_chosen_at = None
+            signup.captain_key = None  # Their link stops working.
+        await session.flush()
+        return
+    if group is not None:
+        return
     signup = next((s for s in state.available if s.id == signup_id), None)
     if signup is None:
         raise InvalidInputError("This player isn't signed up anymore.")
@@ -213,7 +296,6 @@ async def toggle_captain(
         raise InvalidInputError(f"There can be at most {MAX_TEAMS} teams.")
     signup.captain_chosen_at = now
     await session.flush()
-    return True
 
 
 async def link_partners(session: AsyncSession, competition_id: int, signup_id: int) -> None:
@@ -231,17 +313,11 @@ async def link_partners(session: AsyncSession, competition_id: int, signup_id: i
     await session.flush()
 
 
-async def set_captains_can_pick(session: AsyncSession, competition_id: int, allowed: bool) -> None:
-    state = await _lock(session, competition_id)
-    state.competition.captains_can_pick = allowed
-    await session.flush()
-
-
-async def start_draft(
-    session: AsyncSession, competition_id: int, *, by_id: int, now: datetime
-) -> None:
+async def start_draft(session: AsyncSession, competition_id: int, *, now: datetime) -> None:
     """Make the teams, in random order, with their captains in them."""
     state = await _lock_setup(session, competition_id)
+    if state.competition.draft_at is None:
+        raise InvalidInputError("Set the draft date in Discord first (Manage, then Set draft).")
     if len(state.captains) < 2:
         raise InvalidInputError("Choose at least 2 captains first.")
     if sum(len(group) for group in state.captains) >= state.players:
@@ -253,24 +329,32 @@ async def start_draft(
         session.add(team)
         await session.flush()
         for captain in group:
-            session.add(TeamMember(team_id=team.id, signup_id=captain.id, added_by_id=by_id))
+            session.add(TeamMember(team_id=team.id, signup_id=captain.id))
             await session.flush()  # One by one: players are listed in id order.
     state.competition.draft_started_at = now
     await session.flush()
 
 
 async def pick(
-    session: AsyncSession, competition_id: int, signup_ids: list[int], *, moves: int, by_id: int
+    session: AsyncSession,
+    competition_id: int,
+    signup_ids: list[int],
+    *,
+    moves: int,
+    captain_id: int | None = None,
 ) -> tuple[DraftTeam, list[Signup]]:
     """Put players (and their partners) in the team on turn, up to its picks for this turn.
 
     moves: DraftState.moves when the list was shown. If someone picked or undid something in
     the meantime, another team may be on turn, so it's refused.
+    captain_id: signup of the captain who picks: only on their own team's turn. None: a Host.
     """
     state = await _lock(session, competition_id)
     now = state.turn
     if now is None:
         raise InvalidInputError("There's nothing to pick right now.")
+    if captain_id is not None and all(c.id != captain_id for c in now.team.captains):
+        raise InvalidInputError("It's not your team's turn.")
     if state.moves != moves:
         raise InvalidInputError("The draft changed in the meantime, so nothing was picked.")
     choices = {s.id: s for s in state.choices}
@@ -283,7 +367,10 @@ async def pick(
         if partner := state.comes_along(signup):
             picked[partner.id] = partner
     # Over the limit is only fine for one pair of partners when nobody else is left.
-    if len(picked) > now.picks and not (now.picks == 1 and len(signup_ids) == 1):
+    pair = len(picked) == 2 and state.comes_along(next(iter(picked.values()))) is not None
+    if not picked:
+        raise InvalidInputError("Choose a player first.")
+    if len(picked) > now.picks and not (now.picks == 1 and pair):
         raise InvalidInputError(
             f"That's {len(picked)} players, because partners come along, but there are only "
             f"{now.picks} picks. Nothing was picked."
@@ -294,7 +381,6 @@ async def pick(
                 team_id=now.team.id,
                 signup_id=signup.id,
                 pick_number=state.last_number + 1,
-                added_by_id=by_id,
             )
         )
         await session.flush()

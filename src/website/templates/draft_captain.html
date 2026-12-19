@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "base.html" import when %}
+{% block title %}Your draft page: {{ page.name }}{% endblock %}
+{% block head %}<script src="/static/draft.js?v={{ static_version }}" defer></script>{% endblock %}
+{% block content %}
+<main class="band draft">
+  <div>
+    <div class="draft-top">
+      <h1>Draft page of {{ controls.captains | join(" & ") }}</h1>
+      <p><a href="/c/{{ page.key }}/draft">Public draft page</a></p>
+    </div>
+    <p class="secret">This link is only for you: anyone who has it can pick for your team.</p>
+  </div>
+  <p id="connection" role="status" hidden>No connection, or this link was replaced. Trying again…</p>
+  <p id="error" role="alert">{{ error or "" }}</p>
+  <div id="draft" data-picks="{{ page.picks }}">
+    {% include "_draft_turn.html" %}
+    {% if not page.started %}
+    <section class="panel">
+      <h2>The draft hasn't started yet</h2>
+      <p>{% if page.draft_at %}It's planned for {{ when(page.draft_at) }}. {% endif %}Keep this page open: when it's your turn, you can pick your players here.</p>
+    </section>
+    {% else %}
+    {% if controls.choices %}
+    <p class="your-turn" role="status">It's your turn. You're {{ controls.team }}.</p>
+    {% elif not page.complete %}
+    <p class="your-turn waiting" role="status">You're {{ controls.team }}. When it's your turn, you can pick here.</p>
+    {% endif %}
+    {% include "_draft_picker.html" %}
+    {% include "_draft_teams.html" %}
+    {% if not controls.choices %}{% include "_draft_left.html" %}{% endif %}
+    {% endif %}
+  </div>
+</main>
+{% endblock %}

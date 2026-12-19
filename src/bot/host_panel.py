@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 import discord
 from discord import ui
+from discord.utils import escape_markdown
 
 from bot.announcements import delete_messages, post_announcement, record_message
 from bot.checks import host_denial
@@ -33,11 +34,14 @@ from bot.domain import (
 from bot.embeds import competition_embed
 from bot.replies import REPLY_TTL, defer_reply, reply
 from bot.services import competitions as svc
+from bot.services import draft as draft_svc
 
 if TYPE_CHECKING:
     from bot.client import CompBot
 
 log = logging.getLogger(__name__)
+
+CAPTAIN_LINKS_TTL = 5 * 60  # Copying a link per captain takes a while.
 
 _INPUT_FORMAT = DATETIME_FORMATS[0]
 
@@ -98,7 +102,7 @@ def manage_view(competition_id: int) -> ui.View:
     rows = (
         (EditCompetitionButton, SetDraftButton, DeleteCompetitionButton),  # The competition.
         (PlayerSignupButton, PendingBuyInsButton, DonationsButton),  # Players and money.
-        (CaptainsButton, DraftButton),
+        (DraftButton,),
     )
     for row, buttons in enumerate(rows):
         for button in buttons:
@@ -680,41 +684,13 @@ class PlayerSignupButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):
             await show_signups(interaction, competition)
 
 
-class CaptainsButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):captains"):
-    """Hosts: choose captains, any time before the draft (bot/draft_panel.py)."""
-
-    def __init__(self, competition_id: int) -> None:
-        super().__init__(
-            ui.Button(
-                label="Captains",
-                style=discord.ButtonStyle.secondary,
-                emoji="👑",
-                custom_id=f"comp:{competition_id}:captains",
-            )
-        )
-        self.competition_id = competition_id
-
-    @classmethod
-    async def from_custom_id(
-        cls, interaction: discord.Interaction, item: ui.Button, match: re.Match[str], /
-    ):
-        return cls(int(match["id"]))
-
-    async def callback(self, interaction: discord.Interaction) -> None:
-        competition = await _load_for_host(interaction, self.competition_id)
-        if competition is not None:
-            from bot.draft_panel import show_captains  # Imports this module.
-
-            await show_captains(interaction, competition.id)
-
-
 class DraftButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):teams"):
-    """Hosts: start and manage the draft (bot/draft_panel.py)."""
+    """Hosts: the links to the draft, which is on the website (website/draft_page.py)."""
 
     def __init__(self, competition_id: int) -> None:
         super().__init__(
             ui.Button(
-                label="Teams & draft",
+                label="Draft page",
                 style=discord.ButtonStyle.secondary,
                 emoji="🎯",
                 custom_id=f"comp:{competition_id}:teams",
@@ -731,9 +707,172 @@ class DraftButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):teams")
     async def callback(self, interaction: discord.Interaction) -> None:
         competition = await _load_for_host(interaction, self.competition_id)
         if competition is not None:
-            from bot.draft_panel import show_draft  # Imports this module.
+            await show_draft_links(interaction, competition)
 
-            await show_draft(interaction, competition.id)
+
+async def show_draft_links(
+    interaction: discord.Interaction, competition: Competition, *, renew: bool = False
+) -> None:
+    """The secret link that runs the draft, as a button: Discord fetches links in messages
+    for a preview, but not those. Caller checks the Host role."""
+    bot: CompBot = interaction.client  # type: ignore[assignment]
+    if bot.settings.website_url is None:
+        await reply(
+            interaction,
+            "⚠️ The draft is on the website, but `WEBSITE_URL` isn't set, so I can't link to it.",
+            view=back_view(ManageButton, competition.id),
+        )
+        return
+    async with bot.session() as session:
+        key = await draft_svc.get_draft_key(session, competition.id, renew=renew)
+        await session.commit()
+    text = (
+        "🎯 **Draft page**\n"
+        "-# Choose the captains with `/captain` first. **Run the draft** opens the secret page. "
+        "Anyone with that link can start the draft, pick, undo and reset, so only share it with "
+        "people who may do that. On a livestream, show the public page: the secret link is in "
+        "the other one's address bar."
+    )
+    if renew:
+        text = f"✅ There's a new secret link. The old one no longer works.\n\n{text}"
+    await reply(interaction, text, view=_DraftLinksView(bot, competition, key))
+
+
+class _DraftLinksView(ui.View):
+    def __init__(self, bot: CompBot, competition: Competition, key: str) -> None:
+        super().__init__(timeout=REPLY_TTL)
+        self.competition_id = competition.id
+        public = f"{bot.settings.competition_url(competition.public_key)}/draft"
+        secret = bot.settings.draft_url(key)
+        self.add_item(ui.Button(label="Run the draft", emoji="🔑", url=secret, row=0))
+        self.add_item(ui.Button(label="Public page", emoji="👀", url=public, row=0))
+        self.add_item(CaptainLinksButton(competition.id))
+        back = back_button(ManageButton, competition.id)
+        back.row = 1
+        self.add_item(back)
+
+    @ui.button(label="New secret link", style=discord.ButtonStyle.secondary, emoji="♻️", row=1)
+    async def renew(self, interaction: discord.Interaction, _: ui.Button) -> None:
+        if await _load_for_host(interaction, self.competition_id) is None:
+            return
+        await reply(
+            interaction,
+            "♻️ **Make a new secret link?**\n-# The old one stops working right away, also for "
+            "anyone who has the page open. The draft itself doesn't change.",
+            view=_ConfirmNewLinkView(self.competition_id),
+        )
+
+
+class CaptainLinksButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):captain-links"):
+    """Hosts: a secret link per captain's team, to send to them if they pick themselves."""
+
+    def __init__(self, competition_id: int) -> None:
+        super().__init__(
+            ui.Button(
+                label="Captain links",
+                style=discord.ButtonStyle.secondary,
+                emoji="👑",
+                custom_id=f"comp:{competition_id}:captain-links",
+            ),
+            row=0,
+        )
+        self.competition_id = competition_id
+
+    @classmethod
+    async def from_custom_id(
+        cls, interaction: discord.Interaction, item: ui.Button, match: re.Match[str], /
+    ):
+        return cls(int(match["id"]))
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        competition = await _load_for_host(interaction, self.competition_id)
+        if competition is not None:
+            await show_captain_links(interaction, competition)
+
+
+def captain_links_embed(bot: CompBot, links: list[draft_svc.CaptainLink]) -> discord.Embed:
+    """The links as code: easy to copy, and Discord doesn't fetch them for a preview."""
+    lines = [
+        "-# Send a captain their own link if they should pick themselves. It only works for "
+        "their team, on their turn. Partners share one. Nobody has to use it: you can pick for "
+        "every team on your own page.",
+    ]
+    for link in links:
+        names = escape_markdown(" & ".join(link.names))
+        team = f"{link.team.name}: " if link.team else ""
+        lines.append(f"**{team}{names}**\n`{bot.settings.captain_url(link.key)}`")
+    if not links:
+        lines.append("There are no captains yet. Choose them with `/captain` first.")
+    return discord.Embed(
+        title="👑 Captain links",
+        description="\n".join(lines)[:4096],
+        colour=discord.Colour.gold(),
+    )
+
+
+async def show_captain_links(
+    interaction: discord.Interaction, competition: Competition, *, renew: bool = False
+) -> None:
+    """Caller checks the Host role."""
+    bot: CompBot = interaction.client  # type: ignore[assignment]
+    async with bot.session() as session:
+        links = await draft_svc.get_captain_links(session, competition.id, renew=renew)
+        await session.commit()
+    await reply(
+        interaction,
+        "✅ All captains have a new link. The old ones no longer work." if renew else None,
+        embed=captain_links_embed(bot, links),
+        view=_CaptainLinksView(competition.id, renewable=bool(links)),
+        ttl=CAPTAIN_LINKS_TTL,
+    )
+
+
+class _CaptainLinksView(ui.View):
+    def __init__(self, competition_id: int, *, renewable: bool) -> None:
+        super().__init__(timeout=CAPTAIN_LINKS_TTL)
+        self.competition_id = competition_id
+        if not renewable:
+            self.remove_item(self.renew)
+        self.add_item(back_button(DraftButton, competition_id))
+
+    @ui.button(label="New captain links", style=discord.ButtonStyle.secondary, emoji="♻️")
+    async def renew(self, interaction: discord.Interaction, _: ui.Button) -> None:
+        if await _load_for_host(interaction, self.competition_id) is None:
+            return
+        await reply(
+            interaction,
+            "♻️ **Make new links for all captains?**\n-# The old ones stop working right away, so "
+            "you have to send every captain their new one. Your own link doesn't change.",
+            view=_ConfirmNewCaptainLinksView(self.competition_id),
+        )
+
+
+class _ConfirmNewCaptainLinksView(ui.View):
+    def __init__(self, competition_id: int) -> None:
+        super().__init__(timeout=REPLY_TTL)
+        self.competition_id = competition_id
+        self.add_item(back_button(CaptainLinksButton, competition_id))
+
+    @ui.button(label="Make new links", style=discord.ButtonStyle.danger, emoji="♻️")
+    async def confirm(self, interaction: discord.Interaction, _: ui.Button) -> None:
+        competition = await _load_for_host(interaction, self.competition_id)
+        if competition is not None:
+            log.info("New captain links for %s by %s", competition.id, interaction.user)
+            await show_captain_links(interaction, competition, renew=True)
+
+
+class _ConfirmNewLinkView(ui.View):
+    def __init__(self, competition_id: int) -> None:
+        super().__init__(timeout=REPLY_TTL)
+        self.competition_id = competition_id
+        self.add_item(back_button(DraftButton, competition_id))
+
+    @ui.button(label="Make a new link", style=discord.ButtonStyle.danger, emoji="♻️")
+    async def confirm(self, interaction: discord.Interaction, _: ui.Button) -> None:
+        competition = await _load_for_host(interaction, self.competition_id)
+        if competition is not None:
+            log.info("New draft link for %s by %s", competition.id, interaction.user)
+            await show_draft_links(interaction, competition, renew=True)
 
 
 class ManageButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):manage"):

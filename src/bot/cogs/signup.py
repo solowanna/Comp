@@ -96,7 +96,11 @@ def _buy_in_status(signup: Signup, extras: SignupExtras) -> str:
 
 
 def _add_details(
-    embed: discord.Embed, signup: Signup, extras: SignupExtras | None = None
+    embed: discord.Embed,
+    signup: Signup,
+    extras: SignupExtras | None = None,
+    *,
+    partner_status: str | None = None,
 ) -> discord.Embed:
     """The signup's answers (two rows of two fields), partner, buy-in status and the
     player's donations."""
@@ -109,7 +113,10 @@ def _add_details(
     embed.add_field(name="⚔️ Combat Achievements", value=ca)
     embed.add_field(name=_SPACER, value=_SPACER)
     partner = signup.partner_discord_user_id
-    embed.add_field(name="🤝 Partner", value=f"<@{partner}>" if partner else "None", inline=False)
+    partner_text = f"<@{partner}>" if partner else "None"
+    if partner and partner_status:
+        partner_text += f"\n{partner_status}"
+    embed.add_field(name="🤝 Partner", value=partner_text, inline=False)
     embed.add_field(name="💰 Buy-in", value=_buy_in_status(signup, extras), inline=False)
     if extras.donations:
         embed.add_field(
@@ -164,10 +171,41 @@ def admin_signup_embed(signup: Signup, extras: SignupExtras | None = None) -> di
     return embed
 
 
-def overview_embed(competition: Competition, signup: Signup, *, title: str) -> discord.Embed:
+def partner_status(signup: Signup, partner: Signup | None, *, signups_open: bool) -> str:
+    """For the player: whether their partner choice counts. Both have to name each other.
+    partner: the chosen partner's own signup, if there is one."""
+    if partner is None or partner.dropped_out_at is not None:
+        return "⏳ Not signed up (yet). They have to sign up and name you too."
+    if partner.partner_discord_user_id == signup.discord_user_id:
+        return "✅ You named each other, so you'll be in the same team."
+    if svc.has_other_partner(partner, signup.discord_user_id):
+        choose = " You can choose someone else with **Edit**." if signups_open else ""
+        return f"⚠️ They chose someone else, so you're not partners.{choose}"
+    return "⏳ They haven't named you yet. You're only partners if they do."
+
+
+async def load_overview(
+    bot: CompBot, competition: Competition, signup: Signup, *, title: str
+) -> discord.Embed:
     """The player's own view of their signup (ephemeral)."""
+    partner = None
+    if signup.partner_discord_user_id is not None:
+        async with bot.session() as session:
+            partner = await svc.get_signup(
+                session,
+                competition_id=competition.id,
+                discord_user_id=signup.partner_discord_user_id,
+            )
+    signups_open = datetime.now(UTC) < competition.signup_deadline
+    status = partner_status(signup, partner, signups_open=signups_open)
+    return overview_embed(competition, signup, title=title, partner_status=status)
+
+
+def overview_embed(
+    competition: Competition, signup: Signup, *, title: str, partner_status: str
+) -> discord.Embed:
     embed = discord.Embed(title=title, colour=_colour(signup, discord.Colour.green()))
-    _add_details(embed, signup)
+    _add_details(embed, signup, partner_status=partner_status)
     embed.add_field(
         name="⏰ Signups close",
         value=f"{format_dt(competition.signup_deadline, 'F')} "
@@ -361,11 +399,6 @@ async def publish_signup(bot: CompBot, competition: Competition, signup: Signup)
     from bot.host_panel import refresh_host_panel
 
     await refresh_host_panel(bot, competition)
-
-    # Players dropping out or coming back count in the draft too.
-    from bot.draft_panel import refresh_board  # draft_panel imports host_panel.
-
-    await refresh_board(bot, competition.id)
 
 
 def donor_embed(donor_id: int, donations: list[Donation]) -> discord.Embed:
@@ -678,7 +711,7 @@ class SignupModal(ui.Modal):
             )
         else:
             title = "✅ You're signed up!" if created else "✅ Signup updated"
-            embed = overview_embed(competition, signup, title=title)
+            embed = await load_overview(self.bot, competition, signup, title=title)
             embed.description = (
                 "Use the **Manage signup** button or `/signup` again "
                 "to see or change your signup, or to drop out."
@@ -791,7 +824,7 @@ class _OverviewView(ui.View):
         log.info("Partner of signup %s removed by %s", signup.id, interaction.user)
         await reply(
             interaction,
-            embed=overview_embed(competition, signup, title="✅ Partner removed"),
+            embed=await load_overview(bot, competition, signup, title="✅ Partner removed"),
             view=_OverviewView(competition.id, can_edit=True, has_partner=False),
         )
         await publish_signup(bot, competition, signup)
@@ -892,7 +925,7 @@ async def open_signup(interaction: discord.Interaction, competition_id: int | No
             await reply(interaction, str(exc))
             return
         log.info("Signup %s rejoined by %s", existing.id, interaction.user)
-        embed = overview_embed(competition, existing, title="✅ You're back in!")
+        embed = await load_overview(bot, competition, existing, title="✅ You're back in!")
         embed.description = "You're signed up again with your earlier answers."
         has_partner = existing.partner_discord_user_id is not None
         view = _OverviewView(competition.id, can_edit=True, has_partner=has_partner)
@@ -908,7 +941,7 @@ async def open_signup(interaction: discord.Interaction, competition_id: int | No
             await reply(interaction, "Signups for this competition are closed.")
         return
 
-    embed = overview_embed(competition, existing, title="Your signup")
+    embed = await load_overview(bot, competition, existing, title="Your signup")
     if now >= competition.ends_at:
         embed.description = "This competition has ended."
         await reply(interaction, embed=embed)

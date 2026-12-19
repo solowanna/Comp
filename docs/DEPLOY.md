@@ -24,7 +24,7 @@ The examples use `comp.example.com`; replace it with your own domain everywhere.
 - **A second Discord bot** for production, made in the
   [Discord Developer Portal](https://discord.com/developers/applications). Don't reuse the dev
   bot's token: both would answer the same commands. Invite it with the `bot` and
-  `applications.commands` scopes and the *Send Messages* and *Embed Links* permissions.
+  `applications.commands` scopes and the *Send Messages*, *Embed Links* and *Manage Roles* permissions.
 
 ## 2. Install Docker and Git
 

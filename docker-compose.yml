@@ -15,7 +15,7 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # Public website (read-only). Open http://localhost:8000 (WEBSITE_PORT changes the host port).
+  # Public website, and the draft. Open http://localhost:8000 (WEBSITE_PORT changes the host port).
   website:
     build:
       context: .

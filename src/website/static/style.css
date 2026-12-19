@@ -1,44 +1,195 @@
+/* Looks like the Old School RuneScape interface: brown stone panels with a light edge on the
+   top left and a dark one on the bottom right, orange titles with a hard shadow. The one loud
+   thing is the draft's team capes. Dark only, like the game. */
+@font-face {
+  font-family: "Jersey 15"; src: url("fonts/Jersey15-400.woff2") format("woff2"); font-display: swap;
+}
+@font-face {
+  font-family: "Alegreya Sans"; font-weight: 400; font-display: swap;
+  src: url("fonts/AlegreyaSans-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Alegreya Sans"; font-weight: 700; font-display: swap;
+  src: url("fonts/AlegreyaSans-700.woff2") format("woff2");
+}
+
 :root {
-  color-scheme: light dark;
-  --bg: light-dark(#ffffff, #14201b);
-  --ink: light-dark(#17231d, #eef3ef);
-  --muted: light-dark(#52625a, #a9bab0);
-  --line: light-dark(#d5ddd8, #32443b);
-  --field: #1d4a38;
-  --gold: #ffd34d;
+  color-scheme: dark;
+  --ground: #2b241b;
+  --stone: #4a4033;
+  --slot: #393126; /* Pressed into the stone. */
+  --edge-light: #77694f;
+  --edge-dark: #1a150f;
+  --ink: #f4ecd8;
+  --muted: #cdbf9f;
+  --orange: #ff981f;
+  --yellow: #ffe83d;
+  --title: "Jersey 15", "Trebuchet MS", sans-serif;
+  --shadow: 2px 2px 0 #000;
 }
 * { box-sizing: border-box; min-width: 0; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, sans-serif; }
-.band { padding-inline: max(16px, calc((100% - 1080px) / 2)); }
-header { padding-block: 14px; background: #153a2b; }
-header a { color: #fff; font-weight: 600; text-decoration: none; }
-main { padding-block: 32px 64px; }
-h1 { margin: 0 0 12px; font-size: clamp(32px, 6vw, 52px); line-height: 1.05; text-wrap: balance; }
-h2 { margin: 36px 0 12px; font-size: 22px; line-height: 1.2; }
-main > h2:first-child { margin-top: 0; }
-a { color: inherit; }
-a:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
-
-.hero {
-  display: flex; flex-wrap: wrap; gap: 32px; align-items: end; justify-content: space-between;
-  padding-block: clamp(40px, 8vw, 88px); background: var(--field); color: #fff;
+[hidden] { display: none !important; }
+body {
+  margin: 0; color: var(--ink); font: 19px/1.45 "Alegreya Sans", "Trebuchet MS", sans-serif;
+  background: var(--ground); font-variant-numeric: lining-nums;
 }
-.hero h1 { overflow-wrap: anywhere; }
-.hero .pool { color: var(--gold); font-size: 26px; font-weight: 700; }
-.hero p { margin: 0; }
-.hero .status { margin-bottom: 8px; font-size: 18px; font-weight: 600; }
-.hero dl { display: flex; gap: 40px; margin: 0; }
-.hero dd { margin: 0; font-size: 44px; font-weight: 700; line-height: 1.1; }
+.band { padding-inline: max(16px, calc((100% - 1120px) / 2)); }
+h1, h2 { margin: 0; font-family: var(--title); font-weight: 400; color: var(--orange); text-shadow: var(--shadow); }
+h1 { font-size: clamp(44px, 8vw, 84px); line-height: .9; overflow-wrap: anywhere; text-wrap: balance; }
+h2 { font-size: 32px; line-height: 1; }
+p { margin: 0 0 12px; max-width: 68ch; }
+ul, ol, dl { margin: 0; padding: 0; list-style: none; }
+dd { margin: 0; }
+a { color: var(--yellow); text-underline-offset: 3px; }
+:is(a, button, input):focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
 
-.schedule, .players, .competitions { margin: 0; padding: 0; list-style: none; }
-.schedule { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px 24px; }
-.schedule span { display: block; color: var(--muted); }
-.players { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0 24px; }
-.players li { padding: 9px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+/* Stone: raised. Slot: pressed in. */
+.panel, button, header {
+  background: var(--stone);
+  border: 2px solid; border-color: var(--edge-light) var(--edge-dark) var(--edge-dark) var(--edge-light);
+}
+.panel { padding: clamp(16px, 2.5vw, 28px); outline: 2px solid #000; }
+.panel > h2 { margin-bottom: 18px; }
+
+header { padding-block: 10px; border-width: 0 0 2px; border-color: var(--edge-dark); }
+header a { font: 28px/1 var(--title); color: var(--orange); text-shadow: var(--shadow); text-decoration: none; }
+main { display: grid; gap: 28px; padding-block: 36px 72px; }
+
+/* --- All competitions --- */
+.competitions { display: grid; gap: 12px; }
 .competitions a {
-  display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 16px 0;
-  border-bottom: 1px solid var(--line); text-decoration: none;
+  display: grid; grid-template-columns: 1fr auto; gap: 4px 24px; align-items: center;
+  color: var(--ink); text-decoration: none;
 }
-.competitions strong { flex: 1 1 220px; overflow-wrap: anywhere; }
-.competitions span:nth-child(2) { flex: 0 0 130px; }
-.competitions a:hover strong { text-decoration: underline; }
+.competitions strong { font: 40px/1 var(--title); color: var(--orange); text-shadow: var(--shadow); overflow-wrap: anywhere; }
+.competitions .status { font-size: 22px; }
+.competitions .dates { grid-column: 1 / -1; color: var(--muted); }
+.competitions a:hover { background: #574b3b; }
+
+.status { color: var(--yellow); font-family: var(--title); font-size: 26px; line-height: 1.1; text-shadow: var(--shadow); }
+
+/* --- One competition --- */
+.intro { display: flex; flex-wrap: wrap; gap: 32px 64px; align-items: end; justify-content: space-between; padding-block: 12px; }
+.intro > div:first-child { flex: 1 1 420px; }
+.intro .status { margin-bottom: 10px; }
+.pool { flex: 0 1 auto; }
+.pool .label { margin: 0 0 6px; font-size: 22px; }
+.pool .amount { margin: 0; font: clamp(56px, 9vw, 96px)/.85 var(--title); text-shadow: 3px 3px 0 #000; }
+.pool .note { margin: 14px 0 0; color: var(--muted); }
+/* A stack of coins changes colour with its size, as in the game. */
+.gp-small { color: #ffff00; }
+.gp-medium { color: #fff; }
+.gp-large { color: #00ff80; }
+
+.schedule { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.schedule li { padding: 12px 14px; background: var(--slot); border-top: 4px solid var(--orange); }
+.schedule li.done { border-color: var(--edge-light); color: var(--muted); }
+.schedule strong { display: block; font: 26px/1.1 var(--title); }
+.schedule a { display: block; }
+
+.players { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+.players li { padding: 7px 12px; background: var(--slot); overflow-wrap: anywhere; }
+.name { display: block; }
+.players + .players, .choices + .choices { margin-top: 20px; }
+:is(.players, .choices):not(:has(li:not([hidden]))) { display: none; }
+.unpaid li { color: var(--muted); }
+
+/* --- The draft. Wide, so all teams fit next to each other on a stream. --- */
+body:has(.draft) .band { padding-inline: max(16px, calc((100% - 1720px) / 2)); }
+.draft h1 { font-size: clamp(36px, 4vw, 52px); }
+.draft-top { display: flex; flex-wrap: wrap; gap: 4px 24px; align-items: baseline; justify-content: space-between; }
+.draft-top p { margin: 0; }
+#draft { display: grid; gap: 28px; }
+
+/* Team colours, in draft order. White text is readable on all of them. */
+.cape-0 { --cape: #a01f1f; --cape-dark: #6d1111; }
+.cape-1 { --cape: #1f56a8; --cape-dark: #123769; }
+.cape-2 { --cape: #2c6e2c; --cape-dark: #194719; }
+.cape-3 { --cape: #74339b; --cape-dark: #4a1d66; }
+.cape-4 { --cape: #8c5300; --cape-dark: #5c3600; }
+.cape-5 { --cape: #0e6b78; --cape-dark: #07454e; }
+.cape-6 { --cape: #a3246b; --cape-dark: #6c1346; }
+.cape-7 { --cape: #4d596b; --cape-dark: #303947; }
+.cape-8 { --cape: #666000; --cape-dark: #423e00; }
+.cape-9 { --cape: #433fae; --cape-dark: #292671; }
+.cape-10 { --cape: #8a4330; --cape-dark: #5b2919; }
+.cape-11 { --cape: #1b6e55; --cape-dark: #0e4636; }
+
+.last-pick {
+  max-width: none; margin: 0; padding: 10px clamp(16px, 2.5vw, 28px); font-size: 24px; color: #fff;
+  background: var(--cape); outline: 2px solid #000; overflow-wrap: anywhere;
+}
+.last-pick strong { font: 34px/1 var(--title); text-shadow: var(--shadow); }
+.turn {
+  display: flex; flex-wrap: wrap; gap: 8px 40px; align-items: end; justify-content: space-between;
+  padding: 18px clamp(16px, 2.5vw, 28px) 20px; color: #fff;
+  background: var(--cape, var(--stone)); border: 4px solid var(--yellow); outline: 2px solid #000;
+}
+.turn p { margin: 0; max-width: none; font-size: 22px; }
+.turn strong { display: block; font: clamp(44px, 6vw, 88px)/.9 var(--title); text-shadow: 3px 3px 0 #000; overflow-wrap: anywhere; }
+
+.teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 196px), 1fr)); gap: 24px 16px; align-items: start; }
+/* The hem: two points, like a cape hanging from its shoulders. */
+.team {
+  padding-bottom: 34px; color: #fff; background: var(--cape);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 22px), 75% 100%, 50% calc(100% - 22px), 25% 100%, 0 calc(100% - 22px));
+}
+.team h2 { padding: 12px 14px 0; color: #fff; font-size: 30px; line-height: .95; overflow-wrap: anywhere; background: var(--cape-dark); }
+.team > p { margin: 0; padding: 4px 14px 10px; background: var(--cape-dark); }
+.team li { padding: 5px 14px; overflow-wrap: anywhere; border-bottom: 1px solid var(--cape-dark); }
+.team li:last-child { border: 0; }
+.team .captain { font-weight: 700; }
+.team .captain span { font-weight: 400; }
+.team.picking h2, .team.picking > p { background: var(--yellow); color: #000; text-shadow: none; }
+.team .newest { animation: picked 1.6s ease-out; }
+@keyframes picked { from { background: var(--yellow); color: #000; } }
+
+.donations { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 6px; }
+.donations li { padding: 12px 14px; background: var(--slot); overflow-wrap: anywhere; }
+.donations strong { display: block; margin-bottom: 4px; font: 34px/1 var(--title); text-shadow: var(--shadow); }
+.donations p { margin: 0; }
+.donations + h3 { margin-top: 20px; }
+h3 { margin: 0 0 8px; font: 24px/1.1 var(--title); }
+.donations .donor { color: var(--muted); }
+.donations .left { color: var(--yellow); }
+
+/* --- The secret pages --- */
+.your-turn { max-width: none; margin: 0; font: 34px/1 var(--title); color: var(--yellow); text-shadow: var(--shadow); }
+.your-turn.waiting { font-size: 26px; color: var(--muted); }
+.secret { margin: 10px 0 0; color: var(--muted); }
+button { padding: 8px 18px; font: 24px/1.1 var(--title); color: var(--orange); text-shadow: var(--shadow); cursor: pointer; }
+button:hover:not(:disabled) { color: #fff; }
+button:active:not(:disabled) { border-color: var(--edge-dark) var(--edge-light) var(--edge-light) var(--edge-dark); }
+button.primary { background: var(--yellow); border-color: #fff9c0 #8f7d00 #8f7d00 #fff9c0; color: #000; text-shadow: none; }
+button.primary:hover:not(:disabled) { background: #fff27e; color: #000; }
+button.danger { color: #ff8f80; }
+button:disabled { filter: grayscale(1); opacity: .6; cursor: default; }
+#error:empty { display: none; }
+#error, #connection { max-width: none; margin: 0; padding: 12px 16px; background: #8f1d1d; border: 2px solid #ff8f80; color: #fff; }
+.setup { display: grid; gap: 14px; margin-bottom: 24px; }
+.setup dt { color: var(--muted); }
+.setup dd { overflow-wrap: anywhere; }
+.one-sided { margin-bottom: 24px; }
+.one-sided form { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 6px 0; }
+.one-sided button { font-size: 20px; padding: 4px 12px; }
+.picker-bar {
+  position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 12px 20px;
+  align-items: center; padding-block: 10px 16px; background: var(--stone);
+}
+.picker-bar input {
+  width: 220px; margin-left: 6px; padding: 8px 12px; font: inherit; color: var(--ink);
+  background: var(--slot); border: 2px solid; border-color: var(--edge-dark) var(--edge-light) var(--edge-light) var(--edge-dark);
+}
+.choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+.choices label {
+  display: flex; gap: 10px; align-items: center; height: 100%; padding: 7px 12px;
+  background: var(--slot); border: 2px solid transparent; cursor: pointer;
+}
+.choices input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--yellow); }
+.choices span { overflow-wrap: anywhere; }
+.choices label:hover:not(:has(input:disabled)) { border-color: var(--edge-light); }
+.choices label:has(input:checked) { border-color: var(--yellow); color: var(--yellow); font-weight: 700; }
+.choices label:has(input:disabled) { opacity: .45; cursor: default; }
+.corrections { display: flex; flex-wrap: wrap; gap: 12px; }
+
+@media (prefers-reduced-motion: reduce) { .team .newest { animation: none; } }

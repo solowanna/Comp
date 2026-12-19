@@ -15,6 +15,14 @@ def new_public_key() -> str:
     return "".join(secrets.choice(PUBLIC_KEY_ALPHABET) for _ in range(PUBLIC_KEY_LENGTH))
 
 
+DRAFT_KEY_RE = re.compile(r"[A-Za-z0-9_-]{43}")
+
+
+def new_draft_key() -> str:
+    """Secret key for the page that runs the draft (256 random bits)."""
+    return secrets.token_urlsafe(32)
+
+
 class CaptainPreference(StrEnum):
     YES = "yes"
     NO = "no"

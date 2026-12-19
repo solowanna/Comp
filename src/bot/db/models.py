@@ -7,7 +7,6 @@ from sqlalchemy import (
     ForeignKey,
     String,
     UniqueConstraint,
-    false,
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -53,12 +52,23 @@ class GuildConfig(Base):
     admin_channel_id: Mapped[int] = mapped_column(BigInteger)
     # Public channel with one message per signup (tracked on Signup.message_id).
     signup_channel_id: Mapped[int] = mapped_column(BigInteger)
-    # Private channel for the draft board. NULL until set with /init.
-    draft_channel_id: Mapped[int | None] = mapped_column(BigInteger)
+    # Optional: given to the captains by the bot (cogs/captains.py).
+    captain_role_id: Mapped[int | None] = mapped_column(BigInteger)
     updated_by_id: Mapped[int] = mapped_column(BigInteger)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class GivenCaptainRole(Base):
+    """Someone who got the Captain role from the bot, so it only takes away roles it gave.
+    Not linked to the competition: the role must still be taken away after that is deleted."""
+
+    __tablename__ = "given_captain_roles"
+
+    guild_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    discord_user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    role_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
 
 
 class Competition(Base):
@@ -81,8 +91,9 @@ class Competition(Base):
     buy_in_gp: Mapped[int] = mapped_column(BigInteger, server_default=str(DEFAULT_BUY_IN_GP))
     # The draft itself (services/draft.py); draft_at above is only when it's planned.
     draft_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Off: only Hosts enter picks. On: captains can too, on their own turn.
-    captains_can_pick: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # SECRET: whoever has it can run the draft on the website (/draft/<key>). Only ever shown
+    # privately to Hosts. NULL until a Host first asks for the link.
+    draft_key: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
     created_by_id: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -121,6 +132,9 @@ class Signup(Base):
     # Set when a Host chose them as captain (`captain` is only their own wish). Their partner
     # is captain too, but isn't marked. They get a team when the draft starts.
     captain_chosen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # SECRET: whoever has it can pick for this captain's team on its turn (/captain/<key>).
+    # Partners share one, so only one of them has it. NULL until Hosts ask for the links.
+    captain_key: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
     # Optional: the Discord user they'd like to be teamed with.
     partner_discord_user_id: Mapped[int | None] = mapped_column(BigInteger)
     # Set when the player drops out; the signup is kept. Signing up again clears it.
@@ -177,7 +191,6 @@ class TeamMember(Base):
     )
     # 1, 2, ...; players picked in one go share one. NULL: the captains.
     pick_number: Mapped[int | None]
-    added_by_id: Mapped[int] = mapped_column(BigInteger)
 
 
 class CompetitionMessage(Base):
@@ -248,6 +261,8 @@ class Donation(Base):
         ForeignKey("competitions.id", ondelete="CASCADE"), index=True
     )
     donor_discord_user_id: Mapped[int] = mapped_column(BigInteger)
+    # Their name in the server when it was added, for the website (it can't ask Discord).
+    donor_name: Mapped[str | None] = mapped_column(String(100))
     amount_gp: Mapped[int] = mapped_column(BigInteger)
     kind: Mapped[DonationKind] = mapped_column(_str_enum(DonationKind, "donation_kind"))
     # DonationKind.GOAL: what it's for, e.g. "MVP" or "Most Vorkath KC".

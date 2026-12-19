@@ -6,10 +6,10 @@
   {% if competitions %}
   <ul class="competitions">
     {% for c in competitions %}
-    <li><a href="/c/{{ c.key }}">
+    <li><a class="panel" href="/c/{{ c.key }}">
       <strong>{{ c.name }}</strong>
-      <span>{{ c.status }}</span>
-      <span>{{ when(c.starts_at) }} to {{ when(c.ends_at) }}</span>
+      <span class="status">{{ c.status }}</span>
+      <span class="dates">{{ when(c.starts_at) }} to {{ when(c.ends_at) }}</span>
     </a></li>
     {% endfor %}
   </ul>
