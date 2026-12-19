@@ -57,6 +57,7 @@ class CompBot(commands.Bot):
             EditSignupButton,
             HostBuyInButton,
             HostDropOutButton,
+            HostRemovePartnerButton,
             HostUndoDropOutButton,
             SignupButton,
             SignupCog,
@@ -101,6 +102,7 @@ class CompBot(commands.Bot):
             EditSignupButton,
             HostBuyInButton,
             HostDropOutButton,
+            HostRemovePartnerButton,
             HostUndoDropOutButton,
         )
 

@@ -724,14 +724,19 @@ class _RetrySignupView(ui.View):
 
 
 class _OverviewView(ui.View):
-    """Buttons under a player's signup overview: Edit (while signups are open) and
-    Drop out (until the competition ends)."""
+    """Buttons under a player's signup overview: Edit and Remove partner (while signups
+    are open) and Drop out (until the competition ends).
 
-    def __init__(self, competition_id: int, *, can_edit: bool) -> None:
+    Remove partner is a button because Discord's member picker in the form has no clear way
+    to empty it, and the form has no room for another field."""
+
+    def __init__(self, competition_id: int, *, can_edit: bool, has_partner: bool) -> None:
         super().__init__(timeout=REPLY_TTL)
         self.competition_id = competition_id
         if not can_edit:
             self.remove_item(self.edit)
+        if not (can_edit and has_partner):
+            self.remove_item(self.remove_partner)
 
     async def _load(self, interaction: discord.Interaction):
         """Re-read the competition and the user's active signup; None (after replying) if gone."""
@@ -762,6 +767,28 @@ class _OverviewView(ui.View):
         await interaction.response.send_modal(
             SignupModal(bot, competition, signup, user_id=interaction.user.id)
         )
+
+    @ui.button(label="Remove partner", style=discord.ButtonStyle.secondary, emoji="💔")
+    async def remove_partner(self, interaction: discord.Interaction, _: ui.Button) -> None:
+        if not (loaded := await self._load(interaction)):
+            return
+        bot: CompBot = interaction.client  # type: ignore[assignment]
+        try:
+            async with bot.session() as session:
+                competition, signup = await svc.remove_partner(
+                    session, loaded[1].id, now=datetime.now(UTC)
+                )
+                await session.commit()
+        except InvalidInputError as exc:
+            await reply(interaction, str(exc))
+            return
+        log.info("Partner of signup %s removed by %s", signup.id, interaction.user)
+        await reply(
+            interaction,
+            embed=overview_embed(competition, signup, title="✅ Partner removed"),
+            view=_OverviewView(competition.id, can_edit=True, has_partner=False),
+        )
+        await publish_signup(bot, competition, signup)
 
     @ui.button(label="Drop out", style=discord.ButtonStyle.danger, emoji="🚪")
     async def drop_out(self, interaction: discord.Interaction, _: ui.Button) -> None:
@@ -861,7 +888,9 @@ async def open_signup(interaction: discord.Interaction, competition_id: int | No
         log.info("Signup %s rejoined by %s", existing.id, interaction.user)
         embed = overview_embed(competition, existing, title="✅ You're back in!")
         embed.description = "You're signed up again with your earlier answers."
-        await reply(interaction, embed=embed, view=_OverviewView(competition.id, can_edit=True))
+        has_partner = existing.partner_discord_user_id is not None
+        view = _OverviewView(competition.id, can_edit=True, has_partner=has_partner)
+        await reply(interaction, embed=embed, view=view)
         await publish_signup(bot, competition, existing)
         return
     if existing is None:
@@ -880,7 +909,8 @@ async def open_signup(interaction: discord.Interaction, competition_id: int | No
         return
     if not signups_open:
         embed.description = "Signups are closed, so your answers can't be changed anymore."
-    view = _OverviewView(competition.id, can_edit=signups_open)
+    has_partner = existing.partner_discord_user_id is not None
+    view = _OverviewView(competition.id, can_edit=signups_open, has_partner=has_partner)
     await reply(interaction, embed=embed, view=view)
 
 
@@ -965,6 +995,45 @@ async def _load_signup_for_host(interaction: discord.Interaction, signup_id: int
         await reply(interaction, "This player dropped out; their signup can't be changed.")
         return None
     return competition, signup
+
+
+class HostRemovePartnerButton(ui.DynamicItem[ui.Button], template=r"signup-unpartner:(?P<id>\d+)"):
+    """Hosts' "Remove partner" button on a signup card, also after signups close."""
+
+    def __init__(self, signup_id: int) -> None:
+        super().__init__(
+            ui.Button(
+                label="Remove partner",
+                style=discord.ButtonStyle.secondary,
+                emoji="💔",
+                custom_id=f"signup-unpartner:{signup_id}",
+            )
+        )
+        self.signup_id = signup_id
+
+    @classmethod
+    async def from_custom_id(
+        cls, interaction: discord.Interaction, item: ui.Button, match: re.Match[str], /
+    ):
+        return cls(int(match["id"]))
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        if not await _load_signup_for_host(interaction, self.signup_id):
+            return
+        await interaction.response.defer()  # The card itself shows the change.
+        bot: CompBot = interaction.client  # type: ignore[assignment]
+        try:
+            async with bot.session() as session:
+                competition, signup = await svc.remove_partner(
+                    session, self.signup_id, now=datetime.now(UTC), enforce_deadline=False
+                )
+                await session.commit()
+        except InvalidInputError as exc:
+            await reply(interaction, str(exc))
+            return
+        log.info("Partner of signup %s removed by Host %s", signup.id, interaction.user)
+        await _refresh_status_card(interaction, signup)
+        await publish_signup(bot, competition, signup)
 
 
 class HostDropOutButton(ui.DynamicItem[ui.Button], template=r"signup-drop:(?P<id>\d+)"):
@@ -1113,6 +1182,8 @@ def admin_signup_view(signup: Signup) -> ui.View:
     view = ui.View(timeout=None)
     view.add_item(HostBuyInButton(signup.id, mark=signup.bought_in_at is None))
     view.add_item(EditSignupButton(signup.id))
+    if signup.partner_discord_user_id is not None:
+        view.add_item(HostRemovePartnerButton(signup.id))
     view.add_item(HostDropOutButton(signup.id))
     return view
 

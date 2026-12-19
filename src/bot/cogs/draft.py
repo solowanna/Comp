@@ -10,7 +10,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot.checks import host_denial, is_host
-from bot.domain import InvalidInputError
+from bot.domain import CaptainPreference, InvalidInputError
 from bot.draft_panel import (
     make_pick,
     pick_denial,
@@ -57,13 +57,35 @@ def decode(value: str, players: list[Signup], moves: int) -> tuple[int, int]:
     raise InvalidInputError(f"`{value}` can't be chosen. Pick a name from the list.")
 
 
-def _choices(
-    state: DraftState, players: list[Signup], typed: str, *, stats: bool = True
-) -> Choices:
-    """stats: show EHB and Combat Achievement tier."""
+def _choices(state: DraftState, players: list[Signup], typed: str) -> Choices:
     result = []
     for player in matching(players, typed)[:25]:
-        option = player_option(player, state.partners.get(player.id), stats=stats)
+        option = player_option(player, state.partners.get(player.id))
+        name = f"{option.label} · {option.description}"[:100]
+        result.append(app_commands.Choice(name=name, value=encode(state, player)))
+    return result
+
+
+_WISHES = {
+    CaptainPreference.YES: (0, "wants to be captain"),
+    CaptainPreference.MAYBE: (1, "maybe captain"),
+    CaptainPreference.NO: (2, ""),
+}
+
+
+def captain_choices(state: DraftState, typed: str) -> Choices:
+    """Who said yes first, then maybe, then no; the current captains last."""
+    captains = {s.id for group in state.captains for s in group}
+
+    def rank(signup: Signup) -> tuple[int, str]:
+        return (
+            (3, "captain, choose to remove") if signup.id in captains else _WISHES[signup.captain]
+        )
+
+    players = sorted(matching(_captain_candidates(state), typed), key=lambda s: rank(s)[0])
+    result = []
+    for player in players[:25]:
+        option = player_option(player, state.partners.get(player.id), rank(player)[1], stats=False)
         name = " · ".join(filter(None, (option.label, option.description)))[:100]
         result.append(app_commands.Choice(name=name, value=encode(state, player)))
     return result
@@ -120,7 +142,7 @@ class DraftCog(commands.Cog):
     async def _captain_autocomplete(self, interaction: discord.Interaction, typed: str) -> Choices:
         if await host_denial(interaction) or (state := await self._state(interaction)) is None:
             return []
-        return _choices(state, _captain_candidates(state), typed, stats=False)
+        return captain_choices(state, typed)
 
     @app_commands.command(
         name="pick", description="Draft: pick players for the team whose turn it is."
