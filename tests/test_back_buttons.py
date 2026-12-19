@@ -12,7 +12,6 @@ from bot.host_panel import (
     ManageButton,
     _ConfirmDeleteView,
     _ConfirmRemovePendingView,
-    _PickPlayerView,
     _RemovePendingView,
     back_view,
 )
@@ -38,7 +37,6 @@ def test_back_goes_to_the_previous_screen():
     for build in (
         lambda: back_view(ManageButton, 7),
         lambda: _ConfirmDeleteView(7),
-        lambda: _PickPlayerView(7),
         lambda: _RemovePendingView({5: "a"}, pending, COMPETITION, back=True),
         lambda: _RemoveDonationView({5: "a"}, donations, COMPETITION, back=True),
     ):

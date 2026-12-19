@@ -51,6 +51,7 @@ class CompBot(commands.Bot):
         # Imported here to avoid circular imports (cogs type-hint CompBot).
         from bot.cogs.competition import CompetitionCog
         from bot.cogs.donations import DonationCog, PrizePoolCog
+        from bot.cogs.draft import DraftCog
         from bot.cogs.setup import SetupCog
         from bot.cogs.signup import (
             EditSignupButton,
@@ -60,9 +61,11 @@ class CompBot(commands.Bot):
             SignupButton,
             SignupCog,
         )
+        from bot.draft_panel import AnnounceTeamsButton, PickButton, UndoPickButton
         from bot.host_panel import (
             DeleteCompetitionButton,
             DonationsButton,
+            DraftButton,
             EditCompetitionButton,
             ManageButton,
             PendingBuyInsButton,
@@ -75,6 +78,7 @@ class CompBot(commands.Bot):
         await self.add_cog(SetupCog(self))
         await self.add_cog(DonationCog(self))
         await self.add_cog(PrizePoolCog(self))
+        await self.add_cog(DraftCog(self))
         if self.settings.app_env == "dev":
             from bot.cogs.dev import DevCog
 
@@ -86,6 +90,10 @@ class CompBot(commands.Bot):
             SetDraftButton,
             PendingBuyInsButton,
             DonationsButton,
+            DraftButton,
+            PickButton,
+            UndoPickButton,
+            AnnounceTeamsButton,
             DeleteCompetitionButton,
             SignupButton,
             EditSignupButton,

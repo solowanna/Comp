@@ -361,6 +361,11 @@ async def publish_signup(bot: CompBot, competition: Competition, signup: Signup)
 
     await refresh_host_panel(bot, competition)
 
+    # Players dropping out or coming back count in the draft too.
+    from bot.draft_panel import refresh_board  # draft_panel imports host_panel.
+
+    await refresh_board(bot, competition.id)
+
 
 def donor_embed(donor_id: int, donations: list[Donation]) -> discord.Embed:
     """Public message for a donor without a public signup message."""

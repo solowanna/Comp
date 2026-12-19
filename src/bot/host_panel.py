@@ -16,7 +16,7 @@ from discord import ui
 
 from bot.announcements import delete_messages, post_announcement, record_message
 from bot.checks import host_denial
-from bot.cogs.signup import reply_signup_card, signup_view
+from bot.cogs.signup import signup_view
 from bot.db.models import Competition
 from bot.domain import (
     DATETIME_FORMATS,
@@ -98,6 +98,7 @@ def manage_view(competition_id: int) -> ui.View:
     rows = (
         (EditCompetitionButton, SetDraftButton, DeleteCompetitionButton),  # The competition.
         (PlayerSignupButton, PendingBuyInsButton, DonationsButton),  # Players and money.
+        (DraftButton,),
     )
     for row, buttons in enumerate(rows):
         for button in buttons:
@@ -652,7 +653,7 @@ class DonationsButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):don
 
 
 class PlayerSignupButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):player"):
-    """Hosts: pick a player, then privately see their signup card (like /signup-status)."""
+    """Hosts: privately list all signups, open a player's card, remind unpaid players."""
 
     def __init__(self, competition_id: int) -> None:
         super().__init__(
@@ -674,28 +675,37 @@ class PlayerSignupButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):
     async def callback(self, interaction: discord.Interaction) -> None:
         competition = await _load_for_host(interaction, self.competition_id)
         if competition is not None:
-            await reply(
-                interaction,
-                "🔎 **Whose signup do you want to see?**\n"
-                "-# Opens their signup card, where you can mark the buy-in, edit the signup or "
-                "drop them out.",
-                view=_PickPlayerView(competition.id),
-            )
+            from bot.signup_list import show_signups  # Imports this module.
+
+            await show_signups(interaction, competition)
 
 
-class _PickPlayerView(ui.View):
+class DraftButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):teams"):
+    """Hosts: choose captains and run the draft (bot/draft_panel.py)."""
+
     def __init__(self, competition_id: int) -> None:
-        super().__init__(timeout=REPLY_TTL)
+        super().__init__(
+            ui.Button(
+                label="Teams & draft",
+                style=discord.ButtonStyle.secondary,
+                emoji="🎯",
+                custom_id=f"comp:{competition_id}:teams",
+            )
+        )
         self.competition_id = competition_id
-        self.select = ui.UserSelect(placeholder="Pick a player…")
-        self.select.callback = self._picked
-        self.add_item(self.select)
-        self.add_item(back_button(ManageButton, competition_id))
 
-    async def _picked(self, interaction: discord.Interaction) -> None:
+    @classmethod
+    async def from_custom_id(
+        cls, interaction: discord.Interaction, item: ui.Button, match: re.Match[str], /
+    ):
+        return cls(int(match["id"]))
+
+    async def callback(self, interaction: discord.Interaction) -> None:
         competition = await _load_for_host(interaction, self.competition_id)
         if competition is not None:
-            await reply_signup_card(interaction, competition.id, self.select.values[0], back=True)
+            from bot.draft_panel import show_draft  # Imports this module.
+
+            await show_draft(interaction, competition.id)
 
 
 class ManageButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):manage"):

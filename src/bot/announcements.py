@@ -37,6 +37,8 @@ async def post_announcement(
     competition: Competition,
     embed: discord.Embed,
     view: discord.ui.View | None = None,
+    *,
+    kind: str = "announcement",
 ) -> str | None:
     """Post an embed (and optional buttons) about a competition to the announcement channel.
 
@@ -59,7 +61,7 @@ async def post_announcement(
     except discord.HTTPException:
         log.exception("Failed to post announcement")
         return "⚠️ I couldn't post the announcement (check my channel permissions)."
-    await record_message(bot, competition, message, "announcement")
+    await record_message(bot, competition, message, kind)
     return None
 
 

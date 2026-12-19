@@ -38,6 +38,7 @@ class SetupCog(commands.Cog):
         announcement_channel="Public channel where players see competition news",
         admin_channel="Hosts-only competition admin channel for the host panels",
         signup_channel="Public channel that lists who signed up (one message per player)",
+        draft_channel="Private channel for the draft (Hosts, captains). Leave out to keep it",
     )
     async def init(
         self,
@@ -46,6 +47,7 @@ class SetupCog(commands.Cog):
         announcement_channel: discord.TextChannel,
         admin_channel: discord.TextChannel,
         signup_channel: discord.TextChannel,
+        draft_channel: discord.TextChannel | None = None,
     ) -> None:
         # default_permissions only hides the command in the UI; enforce it here too.
         if not interaction.permissions.manage_guild:
@@ -65,14 +67,23 @@ class SetupCog(commands.Cog):
             )
             return
 
+        if draft_channel and draft_channel.id in (announcement_channel.id, signup_channel.id):
+            await reply(
+                interaction,
+                "The draft channel must be different from the public announcement and signup "
+                "channels. Nothing was saved.",
+            )
+            return
+
         async with self.bot.session() as session:
-            await save_guild_config(
+            config = await save_guild_config(
                 session,
                 guild_id=interaction.guild_id,  # type: ignore[arg-type]  # guild_only
                 host_role_id=host_role.id,
                 announcement_channel_id=announcement_channel.id,
                 admin_channel_id=admin_channel.id,
                 signup_channel_id=signup_channel.id,
+                draft_channel_id=draft_channel.id if draft_channel else None,
                 updated_by_id=interaction.user.id,
             )
             await session.commit()
@@ -84,6 +95,8 @@ class SetupCog(commands.Cog):
             f"Announcement channel: {announcement_channel.mention}",
             f"Competition admin channel: {admin_channel.mention}",
             f"Signup channel: {signup_channel.mention}",
+            "Draft channel: "
+            + (f"<#{config.draft_channel_id}>" if config.draft_channel_id else "not set"),
         ]
 
         warnings = []
@@ -92,6 +105,8 @@ class SetupCog(commands.Cog):
             ("competition admin channel", admin_channel, _NEEDED_PERMS_EMBED),
             ("signup channel", signup_channel, _NEEDED_PERMS),
         ]
+        if draft_channel:
+            channels.append(("draft channel", draft_channel, _NEEDED_PERMS_EMBED))
         for label, channel, needed in channels:
             if missing := _missing_bot_perms(channel, needed):
                 warnings.append(f"I'm missing {', '.join(missing)} in the {label}.")
@@ -100,6 +115,10 @@ class SetupCog(commands.Cog):
             warnings.append(
                 "The competition admin channel is visible to everyone. Players can't use the "
                 "panel buttons, but they can see them. Consider making it Hosts-only."
+            )
+        if draft_channel and draft_channel.permissions_for(everyone).view_channel:
+            warnings.append(
+                "The draft channel is visible to everyone, so they can follow the draft there."
             )
         if not signup_channel.permissions_for(everyone).view_channel:
             warnings.append(

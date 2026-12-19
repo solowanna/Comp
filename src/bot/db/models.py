@@ -1,6 +1,15 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, Enum, ForeignKey, String, UniqueConstraint, func
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    Enum,
+    ForeignKey,
+    String,
+    UniqueConstraint,
+    false,
+    func,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from bot.domain import (
@@ -44,6 +53,8 @@ class GuildConfig(Base):
     admin_channel_id: Mapped[int] = mapped_column(BigInteger)
     # Public channel with one message per signup (tracked on Signup.message_id).
     signup_channel_id: Mapped[int] = mapped_column(BigInteger)
+    # Private channel for the draft board. NULL until set with /init.
+    draft_channel_id: Mapped[int | None] = mapped_column(BigInteger)
     updated_by_id: Mapped[int] = mapped_column(BigInteger)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -68,6 +79,10 @@ class Competition(Base):
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # What one buy-in costs (GP); with donations it makes up the prize pool.
     buy_in_gp: Mapped[int] = mapped_column(BigInteger, server_default=str(DEFAULT_BUY_IN_GP))
+    # The draft itself (services/draft.py); draft_at above is only when it's planned.
+    draft_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Off: only Hosts enter picks. On: captains can too, on their own turn.
+    captains_can_pick: Mapped[bool] = mapped_column(default=False, server_default=false())
     created_by_id: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -128,6 +143,38 @@ class Signup(Base):
     )
 
     competition: Mapped[Competition] = relationship(back_populates="signups")
+
+
+class Team(Base):
+    """A team in a competition; exists as soon as a Host chose its captain."""
+
+    __tablename__ = "teams"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    competition_id: Mapped[int] = mapped_column(
+        ForeignKey("competitions.id", ondelete="CASCADE"), index=True
+    )
+    # Their partner is captain too, but isn't stored here.
+    captain_signup_id: Mapped[int] = mapped_column(
+        ForeignKey("signups.id", ondelete="CASCADE"), unique=True
+    )
+    # Place in the draft order (0 first); shuffled when the draft starts.
+    position: Mapped[int]
+
+
+class TeamMember(Base):
+    """A player in a team, captains included. Created by the draft."""
+
+    __tablename__ = "team_members"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    team_id: Mapped[int] = mapped_column(ForeignKey("teams.id", ondelete="CASCADE"), index=True)
+    signup_id: Mapped[int] = mapped_column(
+        ForeignKey("signups.id", ondelete="CASCADE"), unique=True
+    )
+    # 1, 2, ...; players picked in one go share one. NULL: the captains.
+    pick_number: Mapped[int | None]
+    added_by_id: Mapped[int] = mapped_column(BigInteger)
 
 
 class CompetitionMessage(Base):

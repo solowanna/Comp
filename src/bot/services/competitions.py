@@ -123,6 +123,16 @@ async def list_competitions(session: AsyncSession, *, guild_id: int) -> list[Com
     return list(rows.all())
 
 
+async def all_signups(session: AsyncSession, competition_id: int) -> list[Signup]:
+    """Every signup, also dropped out ones, in signup order."""
+    rows = await session.scalars(
+        select(Signup)
+        .where(Signup.competition_id == competition_id)
+        .order_by(Signup.created_at, Signup.id)
+    )
+    return list(rows.all())
+
+
 async def active_signups(session: AsyncSession, competition_id: int) -> list[Signup]:
     """Everyone signed up and not dropped out, in signup order."""
     rows = await session.scalars(
@@ -317,6 +327,23 @@ async def track_message(
         )
     )
     await session.flush()
+
+
+async def tracked_messages(
+    session: AsyncSession, competition_id: int, kind: str
+) -> list[CompetitionMessage]:
+    """A competition's tracked messages of one kind, oldest first."""
+    rows = await session.scalars(
+        select(CompetitionMessage)
+        .where(CompetitionMessage.competition_id == competition_id, CompetitionMessage.kind == kind)
+        .order_by(CompetitionMessage.id)
+    )
+    return list(rows.all())
+
+
+async def forget_messages(session: AsyncSession, ids: list[int]) -> None:
+    """Stop tracking messages that were deleted from Discord."""
+    await session.execute(delete(CompetitionMessage).where(CompetitionMessage.id.in_(ids)))
 
 
 async def competition_messages(
