@@ -64,19 +64,22 @@ async def _load(bot: CompBot, competition_id: int) -> DraftState:
 # --- Text -----------------------------------------------------------------------
 
 
-def player_option(signup: Signup, partner: Signup | None, extra: str = "") -> discord.SelectOption:
+def player_option(
+    signup: Signup, partner: Signup | None, extra: str = "", *, stats: bool = True
+) -> discord.SelectOption:
     """A player in a menu: RSN, with what a captain wants to know below it."""
     parts = [extra] if extra else []
-    parts.append(f"EHB {signup.ehb_range.value}")
-    if signup.ca_tier is not None:
-        parts.append(signup.ca_tier.label)
+    if stats:
+        parts.append(f"EHB {signup.ehb_range.value}")
+        if signup.ca_tier is not None:
+            parts.append(signup.ca_tier.label)
     if partner is not None:
         parts.append(f"with {partner.osrs_username}")
     if signup.bought_in_at is None:
         parts.append("not bought in")
     return discord.SelectOption(
         label=signup.osrs_username,
-        description=" · ".join(parts)[:100],
+        description=" · ".join(parts)[:100] or None,
         value=str(signup.id),
         emoji="💰" if signup.bought_in_at is not None else "🟡",
     )
