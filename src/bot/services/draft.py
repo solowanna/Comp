@@ -1,7 +1,8 @@
 """Teams and the draft. Takes an AsyncSession; caller commits.
 
-Hosts choose captains (one Team each); a captain's partner is automatically captain of that
-team too. Starting the draft shuffles the team order and puts the captains in their teams.
+Hosts choose captains (Signup.captain_chosen_at), often long before the draft; a captain's
+partner is automatically captain too. Starting the draft makes a Team for each captain (with
+their partner), in random order.
 Who's on turn follows from the team sizes (draft_rules.turn). Dropped-out players don't count
 anywhere, but keep their place in the database in case they come back.
 """
@@ -24,7 +25,7 @@ MAX_TEAMS = 25
 class DraftTeam:
     id: int
     chosen: Signup  # The captain the Hosts chose.
-    captains: list[Signup] = field(default_factory=list)  # Active: the chosen one + partner.
+    captains: list[Signup] = field(default_factory=list)  # Active ones.
     players: list[Signup] = field(default_factory=list)  # Active, captains included.
 
     @property
@@ -43,7 +44,9 @@ class TeamTurn:
 @dataclass
 class DraftState:
     competition: Competition
-    teams: list[DraftTeam]  # In draft order.
+    captains: list[list[Signup]]  # Chosen, each with their partner: one group per team.
+    dropped_captains: list[Signup]  # Chosen, but dropped out since.
+    teams: list[DraftTeam]  # In draft order. Empty until the draft starts.
     available: list[Signup]  # Active and not in a team, in signup order.
     partners: dict[int, Signup]  # signup id -> partner, when both named each other.
     one_sided: list[tuple[Signup, Signup]]  # (who asked, for whom): not named back.
@@ -91,6 +94,20 @@ class DraftState:
             return []
         fitting = [s for s in self.available if now.picks >= 2 or self.comes_along(s) is None]
         return fitting or self.available
+
+
+def captain_groups(active: list[Signup], partners: dict[int, Signup]) -> list[list[Signup]]:
+    """The chosen captains in the order they were chosen, each together with their partner."""
+    chosen = [s for s in active if s.captain_chosen_at is not None]
+    groups, seen = [], set()
+    for signup in sorted(chosen, key=lambda s: (s.captain_chosen_at, s.id)):
+        if signup.id in seen:
+            continue  # Their partner was chosen too.
+        partner = partners.get(signup.id)
+        group = [signup, partner] if partner else [signup]
+        seen |= {s.id for s in group}
+        groups.append(group)
+    return groups
 
 
 async def load_draft(session: AsyncSession, competition_id: int) -> DraftState:
@@ -142,15 +159,14 @@ async def load_draft(session: AsyncSession, competition_id: int) -> DraftState:
         if last_number and member.pick_number == last_number:
             last_pick.append(signup)
             last_team = team
-    if competition.draft_started_at is None:
-        for team in teams.values():
-            if team.chosen.dropped_out_at is None:
-                partner = partners.get(team.chosen.id)
-                team.captains = [team.chosen, partner] if partner else [team.chosen]
 
     placed = {m.signup_id for m in members}
     return DraftState(
         competition=competition,
+        captains=captain_groups(active, partners),
+        dropped_captains=[
+            s for s in signups if s.captain_chosen_at is not None and s.dropped_out_at is not None
+        ],
         teams=list(teams.values()),
         available=[s for s in active if s.id not in placed],
         partners=partners,
@@ -178,22 +194,26 @@ async def _lock_setup(session: AsyncSession, competition_id: int) -> DraftState:
     return state
 
 
-async def toggle_captain(session: AsyncSession, competition_id: int, signup_id: int) -> None:
-    """Give a player a team as captain (their partner is captain too), or, for someone who
-    already is, remove that team. Before the draft starts."""
+async def toggle_captain(
+    session: AsyncSession, competition_id: int, signup_id: int, now: datetime
+) -> bool:
+    """Choose a player as captain (their partner is captain too), or undo that for someone who
+    already is. Before the draft starts. Returns whether they're captain now."""
     state = await _lock_setup(session, competition_id)
-    for team in state.teams:
-        if signup_id in {team.chosen.id, *(c.id for c in team.captains)}:
-            await session.execute(delete(Team).where(Team.id == team.id))
-            return
-    if not any(s.id == signup_id for s in state.available):
+    for group in [*state.captains, *([s] for s in state.dropped_captains)]:
+        if signup_id in {s.id for s in group}:
+            for signup in group:
+                signup.captain_chosen_at = None
+            await session.flush()
+            return False
+    signup = next((s for s in state.available if s.id == signup_id), None)
+    if signup is None:
         raise InvalidInputError("This player isn't signed up anymore.")
-    if len(state.teams) >= MAX_TEAMS:
+    if len(state.captains) >= MAX_TEAMS:
         raise InvalidInputError(f"There can be at most {MAX_TEAMS} teams.")
-    session.add(
-        Team(competition_id=competition_id, captain_signup_id=signup_id, position=len(state.teams))
-    )
+    signup.captain_chosen_at = now
     await session.flush()
+    return True
 
 
 async def link_partners(session: AsyncSession, competition_id: int, signup_id: int) -> None:
@@ -220,30 +240,20 @@ async def set_captains_can_pick(session: AsyncSession, competition_id: int, allo
 async def start_draft(
     session: AsyncSession, competition_id: int, *, by_id: int, now: datetime
 ) -> None:
-    """Shuffle the team order and put the captains in their teams."""
+    """Make the teams, in random order, with their captains in them."""
     state = await _lock_setup(session, competition_id)
-    if len(state.teams) < 2:
-        raise InvalidInputError("Choose captains for at least 2 teams first.")
-    gone = [t.chosen.osrs_username for t in state.teams if not t.captains]
-    if gone:
-        raise InvalidInputError(f"{', '.join(gone)} dropped out. Remove them as captain first.")
-    captains = [c for t in state.teams for c in t.captains]
-    if len({c.id for c in captains}) < len(captains):
-        # Two chosen captains became partners afterwards.
-        raise InvalidInputError(
-            "Two captains are partners, so they belong in one team. Remove one of them as captain "
-            "and choose the other again."
-        )
-    if len(captains) >= state.players:
+    if len(state.captains) < 2:
+        raise InvalidInputError("Choose at least 2 captains first.")
+    if sum(len(group) for group in state.captains) >= state.players:
         raise InvalidInputError("There's nobody to pick: all players are captains.")
 
-    rows = list(await session.scalars(select(Team).where(Team.competition_id == competition_id)))
-    random.shuffle(rows)
-    by_team = {t.id: t.captains for t in state.teams}
-    for position, row in enumerate(rows):
-        row.position = position
-        for captain in by_team[row.id]:
-            session.add(TeamMember(team_id=row.id, signup_id=captain.id, added_by_id=by_id))
+    groups = random.sample(state.captains, len(state.captains))
+    for position, group in enumerate(groups):
+        team = Team(competition_id=competition_id, captain_signup_id=group[0].id, position=position)
+        session.add(team)
+        await session.flush()
+        for captain in group:
+            session.add(TeamMember(team_id=team.id, signup_id=captain.id, added_by_id=by_id))
             await session.flush()  # One by one: players are listed in id order.
     state.competition.draft_started_at = now
     await session.flush()
@@ -307,10 +317,8 @@ async def undo_pick(
 
 
 async def reset_draft(session: AsyncSession, competition_id: int) -> None:
-    """Throw away all picks and go back to choosing captains (the chosen ones are kept)."""
+    """Throw away the teams and all picks; the chosen captains stay captain."""
     state = await _lock(session, competition_id)
-    await session.execute(
-        delete(TeamMember).where(TeamMember.team_id.in_([t.id for t in state.teams]))
-    )
+    await session.execute(delete(Team).where(Team.competition_id == competition_id))
     state.competition.draft_started_at = None
     await session.flush()

@@ -47,6 +47,18 @@ def _partner(signup: Signup, active: dict[int, Signup]) -> str:
     return f"with {name}"
 
 
+def is_captain(signup: Signup, active: dict[int, Signup]) -> bool:
+    """Chosen by a Host, or the partner of someone who is (both named each other)."""
+    if signup.dropped_out_at is not None:
+        return False
+    partner = active.get(signup.partner_discord_user_id or 0)
+    return signup.captain_chosen_at is not None or (
+        partner is not None
+        and partner.partner_discord_user_id == signup.discord_user_id
+        and partner.captain_chosen_at is not None
+    )
+
+
 def signup_line(signup: Signup, active: dict[int, Signup]) -> str:
     """One player in the list, with the answers Hosts need for the draft.
 
@@ -57,10 +69,12 @@ def signup_line(signup: Signup, active: dict[int, Signup]) -> str:
     ]
     if signup.ca_tier is not None:
         parts.append(signup.ca_tier.label)
-    if signup.captain is CaptainPreference.YES:
-        parts.append("👑 captain")
+    if is_captain(signup, active):
+        parts.append("👑 **captain**")
+    elif signup.captain is CaptainPreference.YES:
+        parts.append("wants to be captain")
     elif signup.captain is CaptainPreference.MAYBE:
-        parts.append("👑 maybe captain")
+        parts.append("maybe captain")
     if signup.partner_discord_user_id is not None:
         parts.append(_partner(signup, active))
     return " · ".join(parts)
@@ -166,16 +180,19 @@ class SignupListView(ui.View):
 
     def embed(self) -> discord.Embed:
         active = [s for s in self.signups if s.dropped_out_at is None]
-        captains = [s.captain for s in active]
+        by_user = {s.discord_user_id: s for s in active}
+        captains = sum(is_captain(s, by_user) for s in active)
+        wishes = [s.captain for s in active if not is_captain(s, by_user)]
         description = (
             "-# Everyone who signed up. Open a player's card to mark the buy-in, edit the "
             "signup or drop them out.\n\n"
         )
         if active:
             description += (
-                f"{len(active) - len(_unpaid(active))} of {len(active)} bought in · Captains: "
-                f"{captains.count(CaptainPreference.YES)} yes, "
-                f"{captains.count(CaptainPreference.MAYBE)} maybe\n\n"
+                f"{len(active) - len(_unpaid(active))} of {len(active)} bought in · "
+                f"{captains} captain{'s' if captains != 1 else ''} chosen, "
+                f"{wishes.count(CaptainPreference.YES)} more want to, "
+                f"{wishes.count(CaptainPreference.MAYBE)} maybe\n\n"
             )
         description += self.pages[self.page] if self.pages else "Nobody has signed up yet."
         embed = discord.Embed(

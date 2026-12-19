@@ -86,7 +86,7 @@ class DraftCog(commands.Cog):
             return await draft_svc.load_draft(session, competition.id) if competition else None
 
     @app_commands.command(
-        name="captain", description="Hosts: make a player captain of a new team, or undo that."
+        name="captain", description="Hosts: choose a player as captain, or undo that."
     )
     @app_commands.describe(player="Type part of the RSN. Choosing a captain again removes them")
     @is_host()
@@ -97,18 +97,21 @@ class DraftCog(commands.Cog):
         try:
             _, signup_id = decode(player, _captain_candidates(state), state.moves)
             async with self.bot.session() as session:
-                await draft_svc.toggle_captain(session, state.competition.id, signup_id)
+                await draft_svc.toggle_captain(
+                    session, state.competition.id, signup_id, datetime.now(UTC)
+                )
                 await session.commit()
                 state = await draft_svc.load_draft(session, state.competition.id)
         except InvalidInputError as exc:
             await reply(interaction, f"⚠️ {exc}")
             return
-        team = next((t for t in state.teams if signup_id in {c.id for c in t.captains}), None)
-        teams = f"{len(state.teams)} team{'s' if len(state.teams) != 1 else ''} so far."
-        if team is None:
-            await reply(interaction, f"Removed that team. {teams}")
+        names = next((rsn_names(g) for g in state.captains if signup_id in {s.id for s in g}), None)
+        count = len(state.captains)
+        total = f"{count} captain{'s' if count != 1 else ''} so far, partners not counted."
+        if names is None:
+            await reply(interaction, f"Not captain anymore. {total}")
         else:
-            await reply(interaction, f"👑 **{rsn_names(team.captains)}** → new team. {teams}")
+            await reply(interaction, f"👑 Captain: **{names}**. {total}")
 
     @captain.autocomplete("player")
     async def _captain_autocomplete(self, interaction: discord.Interaction, typed: str) -> Choices:

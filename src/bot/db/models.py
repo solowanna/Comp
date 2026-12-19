@@ -118,6 +118,9 @@ class Signup(Base):
     ca_tier: Mapped[CombatAchievementTier | None] = mapped_column(
         _str_enum(CombatAchievementTier, "ca_tier")
     )
+    # Set when a Host chose them as captain (`captain` is only their own wish). Their partner
+    # is captain too, but isn't marked. They get a team when the draft starts.
+    captain_chosen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Optional: the Discord user they'd like to be teamed with.
     partner_discord_user_id: Mapped[int | None] = mapped_column(BigInteger)
     # Set when the player drops out; the signup is kept. Signing up again clears it.
@@ -146,7 +149,7 @@ class Signup(Base):
 
 
 class Team(Base):
-    """A team in a competition; exists as soon as a Host chose its captain."""
+    """A team in a competition. Created when the draft starts."""
 
     __tablename__ = "teams"
 
@@ -158,7 +161,7 @@ class Team(Base):
     captain_signup_id: Mapped[int] = mapped_column(
         ForeignKey("signups.id", ondelete="CASCADE"), unique=True
     )
-    # Place in the draft order (0 first); shuffled when the draft starts.
+    # Place in the draft order (0 first), random.
     position: Mapped[int]
 
 

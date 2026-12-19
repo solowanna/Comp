@@ -98,7 +98,7 @@ def manage_view(competition_id: int) -> ui.View:
     rows = (
         (EditCompetitionButton, SetDraftButton, DeleteCompetitionButton),  # The competition.
         (PlayerSignupButton, PendingBuyInsButton, DonationsButton),  # Players and money.
-        (DraftButton,),
+        (CaptainsButton, DraftButton),
     )
     for row, buttons in enumerate(rows):
         for button in buttons:
@@ -680,8 +680,36 @@ class PlayerSignupButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):
             await show_signups(interaction, competition)
 
 
+class CaptainsButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):captains"):
+    """Hosts: choose captains, any time before the draft (bot/draft_panel.py)."""
+
+    def __init__(self, competition_id: int) -> None:
+        super().__init__(
+            ui.Button(
+                label="Captains",
+                style=discord.ButtonStyle.secondary,
+                emoji="👑",
+                custom_id=f"comp:{competition_id}:captains",
+            )
+        )
+        self.competition_id = competition_id
+
+    @classmethod
+    async def from_custom_id(
+        cls, interaction: discord.Interaction, item: ui.Button, match: re.Match[str], /
+    ):
+        return cls(int(match["id"]))
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        competition = await _load_for_host(interaction, self.competition_id)
+        if competition is not None:
+            from bot.draft_panel import show_captains  # Imports this module.
+
+            await show_captains(interaction, competition.id)
+
+
 class DraftButton(ui.DynamicItem[ui.Button], template=r"comp:(?P<id>\d+):teams"):
-    """Hosts: choose captains and run the draft (bot/draft_panel.py)."""
+    """Hosts: start and manage the draft (bot/draft_panel.py)."""
 
     def __init__(self, competition_id: int) -> None:
         super().__init__(
