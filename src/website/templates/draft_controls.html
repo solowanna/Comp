@@ -26,7 +26,8 @@
       <div><dt>Partners, always in the same team</dt><dd>{{ controls.partners | join(", ") or "None" }}</dd></div>
       {% if controls.waiting %}<div><dt>Their partner isn't signed up</dt><dd>{{ controls.waiting | join(", ") }}</dd></div>{% endif %}
     </dl>
-    <form method="post"><button class="primary" name="action" value="start"{% if not controls.sizes or not page.draft_at %} disabled{% endif %}>Start the draft</button></form>
+    {% if controls.signups_close_at %}<p class="wait">Signups are open until {{ when(controls.signups_close_at) }}. You can start the draft after that.</p>{% endif %}
+    <form method="post"><button class="primary" name="action" value="start"{% if not controls.sizes or not page.draft_at or controls.signups_close_at %} disabled{% endif %}>Start the draft</button></form>
     </section>
     {% if controls.one_sided %}
     <section class="panel">

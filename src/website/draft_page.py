@@ -131,6 +131,7 @@ class DraftControls:
     moves: int  # Sent back with every action: refused if the draft changed in the meantime.
     choices: list[Choice]
     # Before the start:
+    signups_close_at: datetime | None  # None: closed already, or no draft date yet.
     players: int
     sizes: str | None  # None: not enough captains yet.
     captains: list[str]
@@ -175,7 +176,8 @@ def build_captain_controls(state: DraftState, signup_id: int) -> CaptainControls
     )
 
 
-def build_draft_controls(state: DraftState) -> DraftControls:
+def build_draft_controls(state: DraftState, now: datetime) -> DraftControls:
+    closes_at = state.competition.signups_close_at
     by_id = {s.id: s for s in state.available}
     pairs = [(by_id[i], p) for i, p in state.partners.items() if i in by_id and i < p.id]
     teams = len(state.captains)
@@ -183,6 +185,7 @@ def build_draft_controls(state: DraftState) -> DraftControls:
         page=build_draft_page(state),
         moves=state.moves,
         choices=_choices(state),
+        signups_close_at=closes_at if closes_at and now < closes_at else None,
         players=state.players,
         sizes=describe_sizes(state.players, teams) if teams >= 2 else None,
         captains=[" & ".join(_names(group)) for group in state.captains],
@@ -205,8 +208,10 @@ async def load_draft_page(session: AsyncSession, *, guild_id: int, key: str) -> 
     return build_draft_page(await draft_svc.load_draft(session, competition.id))
 
 
-async def load_draft_controls(session: AsyncSession, competition_id: int) -> DraftControls:
-    return build_draft_controls(await draft_svc.load_draft(session, competition_id))
+async def load_draft_controls(
+    session: AsyncSession, competition_id: int, *, now: datetime
+) -> DraftControls:
+    return build_draft_controls(await draft_svc.load_draft(session, competition_id), now)
 
 
 async def load_captain_controls(

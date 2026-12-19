@@ -318,6 +318,8 @@ async def start_draft(session: AsyncSession, competition_id: int, *, now: dateti
     state = await _lock_setup(session, competition_id)
     if state.competition.draft_at is None:
         raise InvalidInputError("Set the draft date in Discord first (Manage, then Set draft).")
+    if now < state.competition.signup_deadline:  # New players would join halfway.
+        raise InvalidInputError("Signups are still open. Start the draft once they've closed.")
     if len(state.captains) < 2:
         raise InvalidInputError("Choose at least 2 captains first.")
     if sum(len(group) for group in state.captains) >= state.players:

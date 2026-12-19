@@ -157,7 +157,7 @@ async def _read_body(request: Request) -> bytes:
 async def _controls(
     request: Request, session: AsyncSession, competition_id: int, error: str | None = None
 ) -> HTMLResponse:
-    controls = await load_draft_controls(session, competition_id)
+    controls = await load_draft_controls(session, competition_id, now=datetime.now(UTC))
     return templates.TemplateResponse(
         request,
         "draft_controls.html",
