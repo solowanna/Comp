@@ -57,11 +57,14 @@ def decode(value: str, players: list[Signup], moves: int) -> tuple[int, int]:
     raise InvalidInputError(f"`{value}` can't be chosen. Pick a name from the list.")
 
 
-def _choices(state: DraftState, players: list[Signup], typed: str) -> Choices:
+def _choices(
+    state: DraftState, players: list[Signup], typed: str, *, stats: bool = True
+) -> Choices:
+    """stats: show EHB and Combat Achievement tier."""
     result = []
     for player in matching(players, typed)[:25]:
-        option = player_option(player, state.partners.get(player.id))
-        name = f"{option.label} · {option.description}"[:100]
+        option = player_option(player, state.partners.get(player.id), stats=stats)
+        name = " · ".join(filter(None, (option.label, option.description)))[:100]
         result.append(app_commands.Choice(name=name, value=encode(state, player)))
     return result
 
@@ -117,7 +120,7 @@ class DraftCog(commands.Cog):
     async def _captain_autocomplete(self, interaction: discord.Interaction, typed: str) -> Choices:
         if await host_denial(interaction) or (state := await self._state(interaction)) is None:
             return []
-        return _choices(state, _captain_candidates(state), typed)
+        return _choices(state, _captain_candidates(state), typed, stats=False)
 
     @app_commands.command(
         name="pick", description="Draft: pick players for the team whose turn it is."

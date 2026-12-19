@@ -1,8 +1,11 @@
+from datetime import UTC, datetime
+
 import pytest
 
 from bot.cogs.draft import decode, matching
 from bot.db.models import Signup
-from bot.domain import InvalidInputError
+from bot.domain import EhbRange, InvalidInputError
+from bot.draft_panel import player_option
 
 PLAYERS = [
     Signup(id=i, osrs_username=name)
@@ -27,3 +30,13 @@ def test_decode_takes_a_choice_or_a_full_name():
     for bad in ("iron", "", "1:", ":2"):
         with pytest.raises(InvalidInputError):
             decode(bad, PLAYERS, moves=14)
+
+
+def test_captain_choices_leave_out_ehb_and_ca_tier():
+    a, b = (
+        Signup(id=i, osrs_username=name, ehb_range=list(EhbRange)[0], bought_in_at=paid)
+        for i, name, paid in ((1, "Iron Man", datetime.now(UTC)), (2, "Zerker", None))
+    )
+    assert player_option(a, None, stats=False).description is None
+    assert player_option(b, a, stats=False).description == "with Iron Man · not bought in"
+    assert "EHB" in player_option(a, None).description
