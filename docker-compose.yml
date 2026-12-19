@@ -1,0 +1,42 @@
+# Environment is chosen with APP_ENV (default: dev), which selects .env.<APP_ENV>.
+#   docker compose up -d --build                 -> uses .env.dev
+#   APP_ENV=prod docker compose up -d --build    -> uses .env.prod
+# The project name includes the environment so volumes/containers never collide.
+name: osrs-comp-${APP_ENV:-dev}
+
+services:
+  bot:
+    build:
+      context: .
+      target: prod
+    env_file: .env.${APP_ENV:-dev}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: postgres:18-alpine
+    env_file: .env.${APP_ENV:-dev}
+    volumes:
+      # postgres 18+ stores data under /var/lib/postgresql/<major>/docker
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # Tests/lint, not started by `up`. Usage: docker compose run --rm test [pytest|ruff check .]
+  test:
+    build:
+      context: .
+      target: dev
+    profiles: ["test"]
+    volumes:
+      - ./:/app
+    command: pytest
+
+volumes:
+  db-data:
