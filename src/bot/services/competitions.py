@@ -268,6 +268,21 @@ async def upsert_signup(
     return competition, signup, created
 
 
+async def remove_partner(
+    session: AsyncSession, signup_id: int, *, now: datetime, enforce_deadline: bool = True
+) -> tuple[Competition, Signup]:
+    """Clear a signup's partner. Like editing: Hosts pass enforce_deadline=False."""
+    signup = await get_signup_by_id(session, signup_id)
+    competition = await get_competition(session, signup.competition_id) if signup else None
+    if signup is None or competition is None or signup.dropped_out_at is not None:
+        raise InvalidInputError("This signup can't be changed anymore.")
+    if enforce_deadline and now >= competition.signup_deadline:
+        raise InvalidInputError("Signups for this competition are closed.")
+    signup.partner_discord_user_id = None
+    await session.flush()
+    return competition, signup
+
+
 async def get_signup_by_id(session: AsyncSession, signup_id: int) -> Signup | None:
     return await session.get(Signup, signup_id)
 
