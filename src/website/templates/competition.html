@@ -1,42 +1,73 @@
 {% extends "base.html" %}
 {% from "base.html" import when %}
-{% macro players(names) %}
-<ul class="players">
-  {% for name in names %}<li>{{ name }}</li>{% endfor %}
-</ul>
+{% macro step(name, at) %}
+<li{% if at and at <= page.now %} class="done"{% endif %}><strong>{{ name }}</strong> {% if at %}{{ when(at) }}{% else %}Not set yet{% endif %}{{ caller() if caller }}</li>
 {% endmacro %}
 {% block title %}{{ page.summary.name }}{% endblock %}
 {% block content %}
-<section class="hero band">
-  <div>
-    <p class="status">{{ page.summary.status }}</p>
-    <h1>{{ page.summary.name }}</h1>
-    <p class="pool">{{ page.prize_pool }} prize pool</p>
-    <p>Buy-in is {{ page.buy_in }}{% if page.donated %}. {{ page.donated }} of the pool was donated{% endif %}.</p>
-  </div>
-  <dl>
-    <div><dt>Signed up</dt><dd>{{ page.signed_up }}</dd></div>
-    <div><dt>Bought in</dt><dd>{{ page.bought_in | length }}</dd></div>
-  </dl>
-</section>
 <main class="band">
-  <h2>Schedule</h2>
-  <ol class="schedule">
-    <li><span>Signups close</span> {{ when(page.signup_deadline) }}</li>
-    <li><span>Draft</span> {% if page.draft_at %}{{ when(page.draft_at) }}{% else %}Not set yet{% endif %}</li>
-    <li><span>Start</span> {{ when(page.summary.starts_at) }}</li>
-    <li><span>End</span> {{ when(page.summary.ends_at) }}</li>
-  </ol>
-  {% if page.signed_up %}
-  <h2>Bought in ({{ page.bought_in | length }})</h2>
-  {% if page.bought_in %}{{ players(page.bought_in) }}{% else %}<p>Nobody has bought in yet.</p>{% endif %}
-  {% if page.not_bought_in %}
-  <h2>Signed up, not bought in yet ({{ page.not_bought_in | length }})</h2>
-  {{ players(page.not_bought_in) }}
+  <section class="intro">
+    <div>
+      <p class="status">{{ page.summary.status }}</p>
+      <h1>{{ page.summary.name }}</h1>
+    </div>
+    <div class="pool">
+      <p class="label">Prize pool</p>
+      <p class="amount gp-{{ page.pool_size }}">{{ page.prize_pool }}</p>
+      <p class="note">Buy-in is {{ page.buy_in }}{% if page.donated %}. {{ page.donated }} of the pool was donated{% endif %}.</p>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Schedule</h2>
+    <ol class="schedule">
+      {{ step("Signups close", page.signup_deadline) }}
+      {% call step("Draft", page.draft_at) %}{% if page.draft_started or page.draft_at %}<a href="/c/{{ page.summary.key }}/draft">{{ "See the teams" if page.draft_started else "Open the draft page" }}</a>{% endif %}{% endcall %}
+      {{ step("Start", page.summary.starts_at) }}
+      {{ step("End", page.summary.ends_at) }}
+    </ol>
+  </section>
+
+  {% if page.donations %}
+  <section class="panel">
+    <h2>Donations</h2>
+    {% for group in page.donations %}
+    <h3>{{ group.title }}</h3>
+    <ul class="donations">
+      {% for d in group.donations %}
+      <li>
+        <strong class="gp-{{ d.size }}">{{ d.amount }}</strong>
+        {% if d.goal %}<p>{{ d.goal }}</p>{% endif %}
+        {% if d.rsn or d.discord_name %}
+        <p class="donor">From {{ d.rsn or d.discord_name ~ " on Discord" }}</p>
+        {% endif %}
+        {% if d.spots is not none %}
+        <p>{% if d.paid_for or d.paid_for_others %}Paid for {{ (d.paid_for + d.paid_for_others) | join(", ") }}{% else %}Not used yet{% endif %}</p>
+        <p class="left">{{ d.spots_left }} of {{ d.spots }} left</p>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+  </section>
   {% endif %}
-  {% else %}
-  <h2>Players</h2>
-  <p>Nobody has signed up yet. Sign up in Discord with <code>/signup</code>.</p>
+  {% if page.bought_in %}
+  <section class="panel">
+    <h2>Bought in ({{ page.bought_in | length }})</h2>
+    <ul class="players">{% for name in page.bought_in %}<li>{{ name }}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+  {% if page.not_bought_in %}
+  <section class="panel">
+    <h2>Signed up, not bought in yet ({{ page.not_bought_in | length }})</h2>
+    <ul class="players unpaid">{% for name in page.not_bought_in %}<li>{{ name }}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+  {% if not page.signed_up %}
+  <section class="panel">
+    <h2>Players</h2>
+    <p>Nobody has signed up yet. Sign up in Discord with <code>/signup</code>.</p>
+  </section>
   {% endif %}
 </main>
 {% endblock %}

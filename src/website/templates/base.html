@@ -6,12 +6,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}OSRS competitions{% endblock %}</title>
-  <link rel="stylesheet" href="/static/style.css">
-  <script src="/static/local-times.js" defer></script>
+  <title>{% block title %}IronScape Competitions{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css?v={{ static_version }}">
+  {% block head %}{% endblock %}
+  <script src="/static/local-times.js?v={{ static_version }}" defer></script>
 </head>
 <body>
-  <header class="band"><a href="/">OSRS competitions</a></header>
+  <header class="band"><a href="/">IronScape Competitions</a></header>
   {% block content %}{% endblock %}
 </body>
 </html>

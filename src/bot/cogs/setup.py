@@ -7,6 +7,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from bot.cogs.captains import role_problem
 from bot.replies import reply
 from bot.services.guild_config import save_guild_config
 
@@ -24,6 +25,18 @@ def _missing_bot_perms(channel: discord.TextChannel, needed: dict[str, str]) -> 
     return [label for attr, label in needed.items() if not getattr(perms, attr)]
 
 
+def _captain_role_refusal(role: discord.Role, host_role: discord.Role) -> str | None:
+    """Hosts hand this role out with /captain, so it must not give any power over the server."""
+    if role.is_default() or role.managed:
+        return "Pick a normal role for captains (not @everyone or a bot/integration role)."
+    if role == host_role:
+        return "The Captain role must be different from the Host role: Hosts can do everything."
+    perms = role.permissions
+    if perms.administrator or perms.manage_guild or perms.manage_roles:
+        return "The Captain role can't have permission to manage the server or its roles."
+    return None
+
+
 class SetupCog(commands.Cog):
     def __init__(self, bot: CompBot) -> None:
         self.bot = bot
@@ -38,7 +51,7 @@ class SetupCog(commands.Cog):
         announcement_channel="Public channel where players see competition news",
         admin_channel="Hosts-only competition admin channel for the host panels",
         signup_channel="Public channel that lists who signed up (one message per player)",
-        draft_channel="Private channel for the draft (Hosts, captains). Leave out to keep it",
+        captain_role="Optional: I give this role to the captains. Left out: stays as it is",
     )
     async def init(
         self,
@@ -47,7 +60,7 @@ class SetupCog(commands.Cog):
         announcement_channel: discord.TextChannel,
         admin_channel: discord.TextChannel,
         signup_channel: discord.TextChannel,
-        draft_channel: discord.TextChannel | None = None,
+        captain_role: discord.Role | None = None,
     ) -> None:
         # default_permissions only hides the command in the UI; enforce it here too.
         if not interaction.permissions.manage_guild:
@@ -59,19 +72,14 @@ class SetupCog(commands.Cog):
                 "Pick a normal role for Hosts (not @everyone or a bot/integration role).",
             )
             return
+        if captain_role is not None and (problem := _captain_role_refusal(captain_role, host_role)):
+            await reply(interaction, f"{problem} Nothing was saved.")
+            return
         if admin_channel.id in (announcement_channel.id, signup_channel.id):
             await reply(
                 interaction,
                 "The competition admin channel (Hosts only) must be different from the public "
                 "announcement and signup channels. Nothing was saved.",
-            )
-            return
-
-        if draft_channel and draft_channel.id in (announcement_channel.id, signup_channel.id):
-            await reply(
-                interaction,
-                "The draft channel must be different from the public announcement and signup "
-                "channels. Nothing was saved.",
             )
             return
 
@@ -83,7 +91,7 @@ class SetupCog(commands.Cog):
                 announcement_channel_id=announcement_channel.id,
                 admin_channel_id=admin_channel.id,
                 signup_channel_id=signup_channel.id,
-                draft_channel_id=draft_channel.id if draft_channel else None,
+                captain_role_id=captain_role.id if captain_role else None,
                 updated_by_id=interaction.user.id,
             )
             await session.commit()
@@ -95,8 +103,9 @@ class SetupCog(commands.Cog):
             f"Announcement channel: {announcement_channel.mention}",
             f"Competition admin channel: {admin_channel.mention}",
             f"Signup channel: {signup_channel.mention}",
-            "Draft channel: "
-            + (f"<#{config.draft_channel_id}>" if config.draft_channel_id else "not set"),
+            f"Captain role: <@&{config.captain_role_id}>"
+            if config.captain_role_id
+            else "Captain role: not set",
         ]
 
         warnings = []
@@ -105,20 +114,16 @@ class SetupCog(commands.Cog):
             ("competition admin channel", admin_channel, _NEEDED_PERMS_EMBED),
             ("signup channel", signup_channel, _NEEDED_PERMS),
         ]
-        if draft_channel:
-            channels.append(("draft channel", draft_channel, _NEEDED_PERMS_EMBED))
         for label, channel, needed in channels:
             if missing := _missing_bot_perms(channel, needed):
                 warnings.append(f"I'm missing {', '.join(missing)} in the {label}.")
+        if captain_role is not None and (problem := role_problem(captain_role)):
+            warnings.append(problem)
         everyone = admin_channel.guild.default_role
         if admin_channel.permissions_for(everyone).view_channel:
             warnings.append(
                 "The competition admin channel is visible to everyone. Players can't use the "
                 "panel buttons, but they can see them. Consider making it Hosts-only."
-            )
-        if draft_channel and draft_channel.permissions_for(everyone).view_channel:
-            warnings.append(
-                "The draft channel is visible to everyone, so they can follow the draft there."
             )
         if not signup_channel.permissions_for(everyone).view_channel:
             warnings.append(

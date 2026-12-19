@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "base.html" import when %}
+{% block title %}Run the draft: {{ page.name }}{% endblock %}
+{% block head %}<script src="/static/draft.js?v={{ static_version }}" defer></script>{% endblock %}
+{% block content %}
+<main class="band draft">
+  <div>
+    <div class="draft-top">
+      <h1>Run the draft</h1>
+      <p><a href="/c/{{ page.key }}/draft">Public draft page</a></p>
+    </div>
+    <p class="secret">This page is secret: anyone with its link can change the draft. On a livestream, show the public page.</p>
+  </div>
+  <p id="connection" role="status" hidden>No connection, or this link was replaced. Trying again…</p>
+  <p id="error" role="alert">{{ error or "" }}</p>
+  <div id="draft" data-picks="{{ page.picks }}">
+    {% include "_draft_turn.html" %}
+    {% if not page.started %}
+    <section class="panel">
+    <dl class="setup">
+      <div><dt>Draft date</dt><dd>{% if page.draft_at %}{{ when(page.draft_at) }}{% else %}Set it in Discord first (Manage, then Set draft){% endif %}</dd></div>
+      <div><dt>Players</dt><dd>{{ controls.players }}</dd></div>
+      <div><dt>Teams</dt><dd>{{ controls.sizes or "Choose at least 2 captains in Discord first, with /captain" }}</dd></div>
+      <div><dt>Captains</dt><dd>{{ controls.captains | join(", ") or "None yet" }}</dd></div>
+      {% if controls.dropped_captains %}<div><dt>Captains who dropped out</dt><dd>{{ controls.dropped_captains | join(", ") }}</dd></div>{% endif %}
+      <div><dt>Partners, always in the same team</dt><dd>{{ controls.partners | join(", ") or "None" }}</dd></div>
+      {% if controls.waiting %}<div><dt>Their partner isn't signed up</dt><dd>{{ controls.waiting | join(", ") }}</dd></div>{% endif %}
+    </dl>
+    <form method="post"><button class="primary" name="action" value="start"{% if not controls.sizes or not page.draft_at %} disabled{% endif %}>Start the draft</button></form>
+    </section>
+    {% if controls.one_sided %}
+    <section class="panel">
+    <h2>Only one named the other</h2>
+    <p>They aren't partners, unless you link them.</p>
+    <ul class="one-sided">
+      {% for id, asked, other, free in controls.one_sided %}
+      <li><form method="post"><input type="hidden" name="player" value="{{ id }}"><span>{{ asked }} named {{ other }}{% if not free %}, who already has a partner{% endif %}</span>{% if free %} <button name="action" value="link">Make them partners</button>{% endif %}</form></li>
+      {% endfor %}
+    </ul>
+    </section>
+    {% endif %}
+    {% else %}
+    {% include "_draft_picker.html" %}
+    {% include "_draft_teams.html" %}
+    <div class="corrections">
+      {% if page.last_pick %}<form method="post"><input type="hidden" name="moves" value="{{ controls.moves }}"><button name="action" value="undo">Undo last pick</button></form>{% endif %}
+      <form method="post" data-confirm="Reset the draft? All teams and picks are removed. The captains stay captain, and starting again makes a new random order."><button class="danger" name="action" value="reset">Reset the draft</button></form>
+    </div>
+    {% endif %}
+  </div>
+</main>
+{% endblock %}

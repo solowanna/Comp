@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "base.html" import when %}
+{% block title %}Draft: {{ page.name }}{% endblock %}
+{% block head %}<script src="/static/draft.js?v={{ static_version }}" defer></script>{% endblock %}
+{% block content %}
+<main class="band draft">
+  <div class="draft-top">
+    <h1>{{ page.name }} draft</h1>
+    <p><a href="/c/{{ page.key }}">About this competition</a></p>
+  </div>
+  <p id="connection" role="status" hidden>No connection. Trying again…</p>
+  <div id="draft">
+    {% include "_draft_turn.html" %}
+    {% if page.started %}
+    {% include "_draft_teams.html" %}
+    {% include "_draft_left.html" %}
+    {% else %}
+    <section class="panel">
+      <h2>The draft hasn't started yet</h2>
+      <p>{% if page.draft_at %}It's planned for {{ when(page.draft_at) }}. {% endif %}This page updates by itself.</p>
+    </section>
+    {% endif %}
+  </div>
+</main>
+{% endblock %}

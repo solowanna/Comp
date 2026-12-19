@@ -220,7 +220,6 @@ class DevCog(commands.Cog):
     async def _fill(self, interaction: discord.Interaction, count: int) -> str:
         """Add random players to the current competition. No message per player in the signup
         channel: with this many, Discord's rate limits would take minutes."""
-        from bot.draft_panel import refresh_board
         from bot.host_panel import refresh_host_panel
 
         now = datetime.now(UTC)
@@ -237,7 +236,6 @@ class DevCog(commands.Cog):
             )
             await session.commit()
         await refresh_host_panel(self.bot, competition)
-        await refresh_board(self.bot, competition.id)
         paid = sum(s.bought_in_at is not None for s in signups)
         yes = sum(s.captain is CaptainPreference.YES for s in signups)
         maybe = sum(s.captain is CaptainPreference.MAYBE for s in signups)

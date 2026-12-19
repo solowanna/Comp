@@ -5,7 +5,7 @@ one: create_competition assigns held donations. Buy-in donations have `spots`, u
 Signups (bought_in_donation_id) and PendingBuyIns (donation_id) that Hosts assign them to.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +30,7 @@ async def add_donation(
     guild_id: int,
     competition_id: int | None,
     donor_discord_user_id: int,
+    donor_name: str | None = None,
     amount_gp: int,
     kind: DonationKind,
     goal: str | None,
@@ -55,6 +56,7 @@ async def add_donation(
         guild_id=guild_id,
         competition_id=competition_id,
         donor_discord_user_id=donor_discord_user_id,
+        donor_name=donor_name,
         amount_gp=amount_gp,
         kind=kind,
         goal=goal,
@@ -103,6 +105,36 @@ async def spots_used(session: AsyncSession, donation_ids: list[int]) -> dict[int
         for donation_id, count in rows.all():
             used[donation_id] += count
     return used
+
+
+@dataclass
+class SpotUse:
+    """Who a buy-in donation paid for."""
+
+    signups: list[Signup] = field(default_factory=list)  # Dropped-out ones too.
+    pending: int = 0  # Players who haven't signed up yet.
+
+    @property
+    def used(self) -> int:
+        return len(self.signups) + self.pending
+
+
+async def spot_users(session: AsyncSession, donation_ids: list[int]) -> dict[int, SpotUse]:
+    """Like spots_used, with the players."""
+    uses = {donation_id: SpotUse() for donation_id in donation_ids}
+    if not donation_ids:
+        return uses
+    for signup in await session.scalars(
+        select(Signup)
+        .where(Signup.bought_in_donation_id.in_(donation_ids))
+        .order_by(Signup.bought_in_at, Signup.id)
+    ):
+        uses[signup.bought_in_donation_id].signups.append(signup)  # type: ignore[index]
+    for donation_id in await session.scalars(
+        select(PendingBuyIn.donation_id).where(PendingBuyIn.donation_id.in_(donation_ids))
+    ):
+        uses[donation_id].pending += 1  # type: ignore[index]
+    return uses
 
 
 async def free_spots(session: AsyncSession, donation: Donation) -> int:

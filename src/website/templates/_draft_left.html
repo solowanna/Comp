@@ -1,0 +1,13 @@
+    {% if page.left %}
+    <section class="panel">
+      <h2>Still to be picked ({{ page.left_count }})</h2>
+      {# Separate lists: a solo player never ends up next to a duo. #}
+      {% for size in (2, 1) %}
+      <ul class="players">
+        {% for names in page.left if names | length == size %}
+        <li>{% for name in names %}<span class="name">{{ name }}</span> {% endfor %}</li>
+        {% endfor %}
+      </ul>
+      {% endfor %}
+    </section>
+    {% endif %}

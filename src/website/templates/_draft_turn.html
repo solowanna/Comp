@@ -1,0 +1,14 @@
+{# Whose turn it is, for the public and the secret page. #}
+{% if page.started %}
+{% if page.last_pick %}
+<p class="last-pick cape-{{ page.last_cape }}">Last pick: <strong>{{ page.last_pick | join(", ") }}</strong> to {{ page.last_team }}</p>
+{% endif %}
+<section class="turn{% if not page.complete %} cape-{{ page.picking_cape }}{% endif %}">
+  {% if page.complete %}
+  <strong>The draft is complete</strong>
+  {% else %}
+  <p>Round {{ page.round }}, {{ page.picks }} pick{{ "" if page.picks == 1 else "s" }} for <strong>{{ page.picking }}</strong></p>
+  {% if page.next_team %}<p>Next: {{ page.next_team }}</p>{% endif %}
+  {% endif %}
+</section>
+{% endif %}

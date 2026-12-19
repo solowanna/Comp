@@ -12,7 +12,8 @@ from typing import TYPE_CHECKING
 
 import discord
 from discord import app_commands, ui
-from discord.ext import commands
+from discord.ext import commands, tasks
+from sqlalchemy import select
 
 from bot.checks import host_denial, is_host
 from bot.db.models import Competition, Donation
@@ -180,6 +181,7 @@ class DonationModal(ui.Modal):
                     guild_id=interaction.guild_id,  # type: ignore[arg-type]  # guild_only
                     competition_id=competition.id if competition else None,
                     donor_discord_user_id=donor_id,
+                    donor_name=self.values.donor_name,
                     amount_gp=amount,  # type: ignore[arg-type]  # set when no errors
                     kind=kind,
                     goal=self.goal.value,
@@ -407,6 +409,34 @@ class DonationCog(commands.GroupCog, group_name="donation"):
 
     def __init__(self, bot: CompBot) -> None:
         self.bot = bot
+
+    async def cog_load(self) -> None:
+        self.fill_names.start()
+
+    async def cog_unload(self) -> None:
+        self.fill_names.cancel()
+
+    @tasks.loop(count=1)
+    async def fill_names(self) -> None:
+        """Once after starting: donor names for donations from before they were saved."""
+        guild = self.bot.get_guild(self.bot.settings.guild_id)
+        if guild is None:
+            return
+        async with self.bot.session() as session:
+            donations = await session.scalars(
+                select(Donation).where(Donation.guild_id == guild.id, Donation.donor_name.is_(None))
+            )
+            for donation in donations.all():
+                try:
+                    member = await guild.fetch_member(donation.donor_discord_user_id)
+                except discord.HTTPException:
+                    continue  # Left the server: the website shows no Discord name.
+                donation.donor_name = member.display_name
+            await session.commit()
+
+    @fill_names.before_loop
+    async def _wait_for_discord(self) -> None:
+        await self.bot.wait_until_ready()
 
     @app_commands.command(
         name="add", description="Hosts: record a donation (held for the next competition if none)."

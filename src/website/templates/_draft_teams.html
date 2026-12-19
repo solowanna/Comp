@@ -1,0 +1,12 @@
+<div class="teams">
+  {% for team in page.teams %}
+  <section class="team cape-{{ team.cape }}{% if team.picking %} picking{% endif %}">
+    <h2>{{ team.name }}</h2>
+    <p>{{ team.size }} player{{ "" if team.size == 1 else "s" }}{% if team.picking %}, picking now{% endif %}</p>
+    <ul>
+      {% for name in team.captains %}<li class="captain">{{ name }} <span>(captain)</span></li>{% endfor %}
+      {% for name in team.players %}<li{% if name in team.newest %} class="newest"{% endif %}>{{ name }}</li>{% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</div>

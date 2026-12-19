@@ -64,6 +64,14 @@ class Settings(AppSettings):
         """The competition's page on the website, if WEBSITE_URL is set."""
         return f"{self.website_url}/c/{public_key}" if self.website_url else None
 
+    def draft_url(self, draft_key: str) -> str | None:
+        """The SECRET page that runs the draft: only for private replies to Hosts."""
+        return f"{self.website_url}/draft/{draft_key}" if self.website_url else None
+
+    def captain_url(self, captain_key: str) -> str | None:
+        """A captain's SECRET page: can only pick for their own team."""
+        return f"{self.website_url}/captain/{captain_key}" if self.website_url else None
+
 
 @lru_cache
 def get_settings() -> Settings:

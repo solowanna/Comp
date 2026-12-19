@@ -1,0 +1,19 @@
+{# The players to pick from, for the Hosts' and the captains' secret pages. #}
+    {% if controls.choices %}
+    <form method="post" class="panel">
+      <input type="hidden" name="moves" value="{{ controls.moves }}">
+      <div class="picker-bar">
+        <label>Search <input type="search" id="search" autocomplete="off"></label>
+        <button class="primary" id="pick" name="action" value="pick">Pick for {{ page.picking }}</button>
+      </div>
+      {# Separate lists: a solo player never ends up next to a duo. #}
+      {% for size in (2, 1) %}
+      <ul class="choices">
+        {% for c in controls.choices if c.picks == size %}
+        <li><label><input type="checkbox" name="player" value="{{ c.id }}" autocomplete="off" data-picks="{{ c.picks }}"> <span>{% for name in c.names %}<span class="name">{{ name }}</span> {% endfor %}</span></label></li>
+        {% endfor %}
+      </ul>
+      {% endfor %}
+      <p id="no-match" hidden>No player left with that name.</p>
+    </form>
+    {% endif %}

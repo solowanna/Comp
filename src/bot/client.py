@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 import discord
@@ -11,6 +12,8 @@ from bot.replies import reply
 from bot.services.guild_config import get_guild_config
 
 log = logging.getLogger(__name__)
+
+_ANSWER_WITHIN = 3  # Seconds; after that Discord tells the user the bot didn't respond.
 
 
 class CompTree(app_commands.CommandTree):
@@ -49,9 +52,9 @@ class CompBot(commands.Bot):
 
     async def setup_hook(self) -> None:
         # Imported here to avoid circular imports (cogs type-hint CompBot).
+        from bot.cogs.captains import CaptainsCog
         from bot.cogs.competition import CompetitionCog
         from bot.cogs.donations import DonationCog, PrizePoolCog
-        from bot.cogs.draft import DraftCog
         from bot.cogs.setup import SetupCog
         from bot.cogs.signup import (
             EditSignupButton,
@@ -62,9 +65,8 @@ class CompBot(commands.Bot):
             SignupButton,
             SignupCog,
         )
-        from bot.draft_panel import AnnounceTeamsButton, PickButton, UndoPickButton
         from bot.host_panel import (
-            CaptainsButton,
+            CaptainLinksButton,
             DeleteCompetitionButton,
             DonationsButton,
             DraftButton,
@@ -80,7 +82,7 @@ class CompBot(commands.Bot):
         await self.add_cog(SetupCog(self))
         await self.add_cog(DonationCog(self))
         await self.add_cog(PrizePoolCog(self))
-        await self.add_cog(DraftCog(self))
+        await self.add_cog(CaptainsCog(self))
         if self.settings.app_env == "dev":
             from bot.cogs.dev import DevCog
 
@@ -92,11 +94,8 @@ class CompBot(commands.Bot):
             SetDraftButton,
             PendingBuyInsButton,
             DonationsButton,
-            CaptainsButton,
+            CaptainLinksButton,
             DraftButton,
-            PickButton,
-            UndoPickButton,
-            AnnounceTeamsButton,
             DeleteCompetitionButton,
             SignupButton,
             EditSignupButton,
@@ -112,6 +111,18 @@ class CompBot(commands.Bot):
         self.tree.copy_global_to(guild=guild)
         synced = await self.tree.sync(guild=guild)
         log.info("Synced %d commands to guild %s", len(synced), self.settings.guild_id)
+
+    async def on_interaction(self, interaction: discord.Interaction) -> None:
+        """Only logs: the click, command or form itself is handled elsewhere."""
+        data = interaction.data or {}
+        name = data.get("custom_id") or data.get("name")
+        late = (discord.utils.utcnow() - interaction.created_at).total_seconds()
+        log.info("%s %s from %s", interaction.type.name, name, interaction.user)
+        if late > 1:
+            log.warning("%s reached the bot %.1f s late", name, late)
+        await asyncio.sleep(max(_ANSWER_WITHIN - late, 0))
+        if not interaction.response.is_done():
+            log.warning("%s wasn't answered within %s s", name, _ANSWER_WITHIN)
 
     async def on_ready(self) -> None:
         log.info("Logged in as %s (env=%s)", self.user, self.settings.app_env)
