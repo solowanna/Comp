@@ -1,6 +1,10 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 from bot.db.models import Signup
+from bot.domain import CaptainPreference, EhbRange
+from bot.draft_panel import CaptainsView
 from bot.services.draft import captain_groups
 from bot.signup_list import is_captain
 
@@ -36,3 +40,24 @@ def test_is_captain_includes_the_partner_only_if_both_named_each_other():
     active = {s.discord_user_id: s for s in (a, b, c)}
     assert [is_captain(s, active) for s in (a, b, c)] == [True, True, False]
     assert not is_captain(_signup(4, chosen=1, dropped=True), active)
+
+
+def test_captains_menu_lists_captains_then_yes_then_maybe_but_not_no():
+    no, maybe, yes = CaptainPreference.NO, CaptainPreference.MAYBE, CaptainPreference.YES
+    players = [
+        Signup(id=i, osrs_username=f"P{i}", captain=wish, ehb_range=list(EhbRange)[0])
+        for i, wish in enumerate([no, maybe, yes, no], start=1)
+    ]
+
+    async def names(captains):
+        state = SimpleNamespace(
+            competition=SimpleNamespace(id=1),
+            captains=captains,
+            dropped_captains=[],
+            partners={},
+            available=players,
+        )
+        return [option.label for option in CaptainsView(state).options]
+
+    assert asyncio.run(names([])) == ["P3", "P2"]
+    assert asyncio.run(names([[players[3]]])) == ["P4", "P3", "P2"]  # Said no, but is captain.

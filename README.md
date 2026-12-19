@@ -26,7 +26,7 @@ Discord bot for running Old School RuneScape competitions.
 
 **Signup list and payment reminder:** *Manage → Player signups* lists everyone (not bought in, bought in, dropped out) with their EHB guess, Combat Achievement tier, captain answer and partner; pick a player to open their card. *Remind unpaid* pings the players who haven't bought in yet, in one message in the signup channel; a new reminder replaces the previous one.
 
-**Captains** (*Manage → Captains*, Hosts only): choose them any time before the draft; a captain's partner becomes captain too. They don't have a team yet.
+**Captains** (*Manage → Captains*, Hosts only): choose them any time before the draft; the menu lists who said yes or maybe, and `/captain` finds everyone; a captain's partner becomes captain too. They don't have a team yet.
 
 **Teams & draft** (*Manage → Teams & draft*, Hosts only): *Start draft* makes a team for each captain. The pick order is random and snakes (1-2-3, 3-2-1). Every turn is 2 picks; a captain without a partner gets 3 in their first turn. Partners (players who named each other) always end up in the same team; Hosts see who wasn't named back and can link them anyway. If the players don't divide evenly, some teams get one extra. The draft board is posted in the private draft channel (`/init draft_channel`), with *Pick players* and *Undo last pick*; only Hosts can pick, unless *Captains can pick* is switched on. Teams stay private until a Host clicks *Announce teams*.
 
