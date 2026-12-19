@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -104,7 +104,7 @@ def test_controls_show_names_only_and_refuse_bad_actions(client, monkeypatch):
         return 1
 
     async def load(*args, **kwargs):
-        return build_draft_controls(_state())
+        return build_draft_controls(_state(), NOW)
 
     class Session:
         async def rollback(self):
@@ -165,7 +165,7 @@ def test_partners_come_first_then_solo_players_in_alphabetical_order():
     for signup, name in zip(state.available, names, strict=True):
         signup.osrs_username = name
     assert build_draft_page(state).left == [["Yew", "zed"], ["amy"], ["Bob"], ["Zulu"]]
-    choices = [c.names for c in build_draft_controls(state).choices]
+    choices = [c.names for c in build_draft_controls(state, NOW).choices]
     assert choices == [["Yew", "zed"], ["amy"], ["Bob"], ["Zulu"]]
 
 
@@ -226,3 +226,19 @@ def test_choosing_a_captain_twice_changes_nothing(monkeypatch):
     assert solo.captain_chosen_at == NOW
     act(False, captain)
     assert (captain.captain_chosen_at, captain.captain_key) == (None, None)
+
+
+def test_draft_cant_start_while_signups_are_open(monkeypatch):
+    state = _state(started=False)
+    competition = state.competition
+    competition.draft_at = NOW + timedelta(hours=3)
+    competition.signups_close_at = NOW + timedelta(hours=1)
+
+    async def lock(session, competition_id):
+        return state
+
+    monkeypatch.setattr("bot.services.draft._lock_setup", lock)
+    with pytest.raises(InvalidInputError, match="Signups are still open"):
+        asyncio.run(run_action(None, 1, b"action=start", now=NOW))
+    assert build_draft_controls(state, NOW).signups_close_at == competition.signups_close_at
+    assert build_draft_controls(state, competition.signups_close_at).signups_close_at is None

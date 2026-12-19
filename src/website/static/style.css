@@ -167,6 +167,7 @@ button:disabled { filter: grayscale(1); opacity: .6; cursor: default; }
 #error:empty { display: none; }
 #error, #connection { max-width: none; margin: 0; padding: 12px 16px; background: #8f1d1d; border: 2px solid #ff8f80; color: #fff; }
 .setup { display: grid; gap: 14px; margin-bottom: 24px; }
+p.wait { color: var(--yellow); }
 .setup dt { color: var(--muted); }
 .setup dd { overflow-wrap: anywhere; }
 .one-sided { margin-bottom: 24px; }
