@@ -21,6 +21,7 @@ from bot.domain import (
     DonationKind,
     EhbRange,
     InvalidInputError,
+    PartnerTakenError,
     format_gp,
     normalize_osrs_username,
 )
@@ -657,6 +658,9 @@ class SignupModal(ui.Modal):
                     enforce_deadline=not self.as_host,
                 )
                 await session.commit()
+        except PartnerTakenError as exc:
+            await self._offer_retry(interaction, str(exc), {"partner": str(exc)})
+            return
         except InvalidInputError as exc:
             # Closed signups or a deleted competition: trying again wouldn't help.
             await reply(interaction, str(exc))
@@ -704,8 +708,10 @@ class _RetrySignupView(ui.View):
         old = self.modal
         draft = old.draft
         if draft is not None and "partner" in self.errors:
-            # Don't refill a partner that isn't allowed (a bot, or themselves).
-            draft = replace(draft, partner_id=None)
+            # Don't refill a partner that isn't allowed (a bot, themselves, or someone who
+            # already has one): go back to the saved one, if any.
+            saved = old.existing.partner_discord_user_id if old.existing else None
+            draft = replace(draft, partner_id=saved)
         await interaction.response.send_modal(
             SignupModal(
                 old.bot,

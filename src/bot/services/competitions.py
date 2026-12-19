@@ -13,6 +13,7 @@ from bot.domain import (
     CombatAchievementTier,
     EhbRange,
     InvalidInputError,
+    PartnerTakenError,
     compute_signups_close,
     normalize_competition_name,
     validate_period,
@@ -211,6 +212,16 @@ async def get_signup(
     )
 
 
+def has_other_partner(partner: Signup | None, discord_user_id: int) -> bool:
+    """Whether a chosen partner's own signup names someone else. Not signed up, dropped out or
+    no partner yet is fine."""
+    return (
+        partner is not None
+        and partner.dropped_out_at is None
+        and partner.partner_discord_user_id not in (None, discord_user_id)
+    )
+
+
 async def upsert_signup(
     session: AsyncSession,
     *,
@@ -228,6 +239,8 @@ async def upsert_signup(
 
     The competition is re-read so deadline changes made while the modal was open apply.
     Hosts editing someone's signup pass enforce_deadline=False (they may fix signups late).
+    Raises PartnerTakenError for a newly chosen partner who already has another one; an
+    unchanged partner is kept, so the other answers can still be edited.
     """
     if partner_discord_user_id == discord_user_id:
         raise InvalidInputError("You can't pick yourself as your partner.")
@@ -240,6 +253,14 @@ async def upsert_signup(
     signup = await get_signup(
         session, competition_id=competition.id, discord_user_id=discord_user_id
     )
+    if partner_discord_user_id is not None and (
+        signup is None or signup.partner_discord_user_id != partner_discord_user_id
+    ):
+        partner = await get_signup(
+            session, competition_id=competition.id, discord_user_id=partner_discord_user_id
+        )
+        if has_other_partner(partner, discord_user_id):
+            raise PartnerTakenError(f"{partner.osrs_username} already has another partner.")
     created = signup is None
     if signup is None:
         # A Host may have recorded the buy-in before they signed up (/buyin): apply it.
